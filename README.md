@@ -171,6 +171,9 @@ mode instead of booting the kernel. The GPIO/polarity per board is documented in
 active low). Release the button after the device shows up — a normal power-on with the
 button untouched boots OpenWrt as usual.
 
+*Verified on hardware: UZ801 v3.0, 2026-12-08 — holding the reset button at power-on
+stops in Fastboot mode and `fastboot devices` lists the device.*
+
 ### Android/ADB EDL
 
 Where ADB is available, the standard Android command can also be used:
