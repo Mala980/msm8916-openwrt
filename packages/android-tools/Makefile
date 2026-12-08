@@ -50,7 +50,7 @@ define Build/Compile
 		$(TARGET_CONFIGURE_OPTS) \
 		TARGET=Linux \
 		CFLAGS="$(TARGET_CFLAGS) $(TARGET_CPPFLAGS)" \
-		LDFLAGS="$(TARGET_LDFLAGS)" \
+		LDFLAGS="$(TARGET_LDFLAGS) -Wl,-s" \
 		LIBS="-lc -lpthread -lz -lcrypto" \
 		-f $(PKG_BUILD_DIR)/adbd.mk
 endef
@@ -58,7 +58,6 @@ endef
 define Package/android-tools-adbd/install
 	$(INSTALL_DIR) $(1)/usr/bin
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/adbd $(1)/usr/bin/adbd
-	$(TARGET_CROSS)strip --strip-all $(1)/usr/bin/adbd
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/adbd.init $(1)/etc/init.d/adbd
 endef
