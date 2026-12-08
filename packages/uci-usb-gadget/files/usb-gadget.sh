@@ -29,8 +29,14 @@ CFG_ECM=""
 CFG_NCM=""
 CFG_ACM=""
 CFG_UMS=""
+CFG_ADB=""
 
 CFG_ACM_SHELL=""
+
+# FunctionFS instance used by adbd (android-tools-adbd). The name must match
+# the configfs function "ffs.adb" and the mount source "adb".
+ADB_FFS_MOUNT="/dev/usb-ffs/adb"
+ADB_FFS_INSTANCE="adb"
 
 CFG_UMS_IMAGE=""
 CFG_UMS_SIZE=""
@@ -64,6 +70,7 @@ load_config() {
     config_get_bool CFG_NCM ncm enabled 0
     config_get_bool CFG_ACM acm enabled 0
     config_get_bool CFG_UMS ums enabled 0
+    config_get_bool CFG_ADB adb enabled 0
     
     # ACM options
     config_get_bool CFG_ACM_SHELL acm shell 1
@@ -248,6 +255,49 @@ setup_ums() {
     echo "+UMS"
 }
 
+# ADB over FunctionFS. Mirrors what HandsomeMod's gc init does:
+#   create functions/ffs.adb -> mount -t functionfs adb /dev/usb-ffs/adb
+#   -> start adbd -> bind UDC
+setup_adb() {
+    log "Enabling ADB (FunctionFS)"
+
+    local func="${CFG_FUNCTIONS_PATH}/ffs.${ADB_FFS_INSTANCE}"
+
+    # The configfs function instance has to exist before the FunctionFS
+    # mount, otherwise the mount and the function never get connected.
+    mkdir -p "$func"
+
+    mkdir -p "$ADB_FFS_MOUNT"
+    if ! mountpoint -q "$ADB_FFS_MOUNT"; then
+        mount -t functionfs "$ADB_FFS_INSTANCE" "$ADB_FFS_MOUNT" || \
+            error "cannot mount functionfs at $ADB_FFS_MOUNT (kernel needs CONFIG_USB_F_FS)"
+    fi
+
+    ln -sf "$func" "${CFG_CONFIG_PATH}/"
+
+    if [ ! -x /usr/bin/adbd ]; then
+        log "WARNING: /usr/bin/adbd missing (android-tools-adbd) - ADB will not work"
+        echo "+ADB(no daemon)"
+        return 0
+    fi
+
+    # adbd writes the FunctionFS descriptors on ep0. Do that before the UDC
+    # is bound so the ADB interface is usable on the first enumeration.
+    /etc/init.d/adbd stop >/dev/null 2>&1 || true
+    /etc/init.d/adbd start >/dev/null 2>&1 || true
+
+    local i ready=0
+    for i in 1 2 3 4 5; do
+        ready="$(cat "$func/ready" 2>/dev/null || echo 0)"
+        [ "$ready" = "1" ] && break
+        sleep 1
+    done
+
+    log "adbd FunctionFS ready=${ready} pid=$(pidof adbd 2>/dev/null || echo none)"
+
+    echo "+ADB"
+}
+
 # ============================================================================
 # Network Configuration
 # ============================================================================
@@ -398,11 +448,15 @@ setup_gadget() {
     if [ "$CFG_UMS" = "1" ]; then
         config_string="${config_string}$(setup_ums)"
     fi
-    
+
+    if [ "$CFG_ADB" = "1" ]; then
+        config_string="${config_string}$(setup_adb)"
+    fi
+
     # Check if any function was enabled
     if [ -z "$config_string" ]; then
         log "WARNING: No USB functions enabled"
-        log "Enable at least one function (rndis, ecm, ncm, acm, or ums)"
+        log "Enable at least one function (rndis, ecm, ncm, acm, ums, or adb)"
         cd /sys/kernel/config/usb_gadget
         rmdir "$CFG_GADGET_NAME" 2>/dev/null || true
         return 1
@@ -447,6 +501,14 @@ teardown_gadget() {
     
     # Disable gadget
     echo "" > UDC 2>/dev/null || true
+
+    # Stop adbd and release FunctionFS before the ffs function is removed
+    if [ -x /etc/init.d/adbd ]; then
+        /etc/init.d/adbd stop >/dev/null 2>&1 || true
+    fi
+    if mountpoint -q "$ADB_FFS_MOUNT" 2>/dev/null; then
+        umount "$ADB_FFS_MOUNT" 2>/dev/null || true
+    fi
     
     # Remove from network bridge
     local removed=0
@@ -525,6 +587,23 @@ status() {
             else
                 echo "  /dev/ttyGS0 - Not found"
             fi
+        fi
+        
+        # Show ADB status
+        if [ "$CFG_ADB" = "1" ]; then
+            echo ""
+            echo "ADB (FunctionFS):"
+            if mountpoint -q "$ADB_FFS_MOUNT" 2>/dev/null; then
+                echo "  ${ADB_FFS_MOUNT} - mounted"
+            else
+                echo "  ${ADB_FFS_MOUNT} - not mounted"
+            fi
+            if pidof adbd >/dev/null 2>&1; then
+                echo "  adbd - running (pid $(pidof adbd))"
+            else
+                echo "  adbd - stopped"
+            fi
+            echo "  host: adb devices"
         fi
         
         # Show network interfaces

@@ -1,0 +1,25 @@
+From: MSM8916 OpenWrt fork
+Subject: [PATCH] adbd: declare prctl()/capset() for musl builds
+
+OpenWrt 25.12 uses gcc 14, where an implicit function declaration is a
+hard error. adb.c only includes <linux/prctl.h> and <linux/capability.h>,
+which provide PR_SET_KEEPCAPS and the capability structs but not the
+prototypes of prctl() and capset(). musl also has no <sys/capability.h>.
+
+Include <sys/prctl.h> and declare capset() for ADBD_NON_ANDROID builds.
+--- a/core/adbd/adb.c
++++ b/core/adbd/adb.c
+@@ -37,6 +37,13 @@
+ #include "android_filesystem_config.h"
+ #include <linux/capability.h>
+ #include <linux/prctl.h>
++
++#ifdef ADBD_NON_ANDROID
++/* OpenWrt/musl do not ship <sys/capability.h>; adbd only needs the wrapper
++ * prototype, the structs come from <linux/capability.h>. */
++#include <sys/prctl.h>
++extern int capset(cap_user_header_t header, const cap_user_data_t data);
++#endif
+ #include <sys/mount.h>
+ #else
+ #include "usb_vendors.h"

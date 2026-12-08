@@ -1,0 +1,31 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# adbd is started by uci-usb-gadget once the FunctionFS instance is mounted.
+# The rc.d symlink may still fire at boot (before usb-gadget, S99); in that
+# case there is no ffs endpoint yet, so start_service() does nothing and the
+# gadget script starts the daemon later.
+
+START=80
+STOP=99
+
+USE_PROCD=1
+PROG=/usr/bin/adbd
+FFS_EP0=/dev/usb-ffs/adb/ep0
+
+start_service() {
+	[ -e "$FFS_EP0" ] || return 0
+
+	procd_open_instance
+	procd_set_param command "$PROG" -D
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+stop_service() {
+	# procd kills the instance; there is nothing to clean up in FunctionFS
+	# beyond the unmount done by uci-usb-gadget.
+	true
+}

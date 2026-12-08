@@ -116,6 +116,35 @@ uci commit usbgadget
 
 **Note:** Image file is created automatically on first use.
 
+### ADB (FunctionFS)
+
+`android-tools-adbd` is pulled in automatically. The gadget manager creates the
+configfs function `ffs.adb`, mounts FunctionFS on `/dev/usb-ffs/adb`, starts
+`adbd` and only then binds the UDC — the same sequence HandsomeMod's `gc` uses,
+but with the plain configfs interface.
+
+```bash
+# Enable ADB instead of / next to the serial console
+uci set usbgadget.adb.enabled='1'
+uci commit usbgadget
+/etc/init.d/usb-gadget restart
+
+# From the host:
+adb devices
+adb shell
+```
+
+```bash
+# Disable it again (adbd is stopped and FunctionFS unmounted)
+uci set usbgadget.adb.enabled='0'
+uci commit usbgadget
+/etc/init.d/usb-gadget restart
+```
+
+**Note:** this `adbd` is built with `BOARD_ALWAYS_INSECURE`, so the host is not
+asked for an RSA key — every host that plugs in gets a root shell. Keep
+`usbgadget.adb.enabled='0'` unless the stick is on a trusted machine.
+
 ### Device Information
 
 ```bash

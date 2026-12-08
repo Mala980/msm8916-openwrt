@@ -121,6 +121,23 @@ return view.extend({
         };
 
         // =================================================================
+        // ADB (FunctionFS)
+        // =================================================================
+        s = m.section(form.NamedSection, 'adb', 'function',
+            _('ADB (Android Debug Bridge)'),
+            _('Exposes an ADB interface over USB. Requires android-tools-adbd.'));
+
+        o = s.option(form.Flag, 'enabled', _('Enable ADB'));
+        o.rmempty = false;
+
+        o = s.option(form.DummyValue, '_info', _('Connection Info'));
+        o.rawhtml = true;
+        o.cfgvalue = function() {
+            return '<strong>Host:</strong> adb devices && adb shell<br>' +
+                   '<em>' + _('This adbd is unauthenticated (no RSA key prompt). Only enable it on trusted hosts.') + '</em>';
+        };
+
+        // =================================================================
         // Mass Storage
         // =================================================================
         s = m.section(form.NamedSection, 'ums', 'function', 

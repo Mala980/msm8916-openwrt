@@ -29,6 +29,7 @@ define Package/$(PKG_NAME)
 		+kmod-usb-gadget-serial \
 		+kmod-usb-gadget-mass-storage \
 		+kmod-usb-gadget-ncm \
+		+android-tools-adbd \
 		+coreutils-truncate \
 		+coreutils-shuf \
 		+coreutils-dd
