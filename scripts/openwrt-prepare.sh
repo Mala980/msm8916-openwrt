@@ -221,11 +221,15 @@ install_package_patches() {
     #
     # Repository layout:
     #
-    #   packages/<pkg>/patches/*.patch
+    #   packages/<pkg>/patches/*.patch      (no Makefile in packages/<pkg>)
     #
     # becomes:
     #
     #   openwrt/package/system/<pkg>/patches/
+    #
+    # Patch sets that belong to a package shipped by this repository
+    # (packages/<pkg> has a Makefile) are left alone: OpenWrt's package build
+    # applies them from package/msm8916/<pkg>/patches/.
     #
 
     local pkg
@@ -233,6 +237,12 @@ install_package_patches() {
     for pkg in "$PACKAGES_DIR"/*; do
 
         [ -d "$pkg/patches" ] || continue
+
+        # packages/<pkg>/ with a Makefile is a package of this repository:
+        # OpenWrt applies its patches/ itself when building
+        # package/msm8916/<pkg>. Only patch sets for upstream OpenWrt
+        # packages (no Makefile here) are copied into package/system/<pkg>.
+        [ -f "$pkg/Makefile" ] && continue
 
         pkg="$(basename "$pkg")"
 
