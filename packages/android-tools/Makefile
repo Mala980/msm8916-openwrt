@@ -45,11 +45,12 @@ endef
 
 # adbd.mk links against `pkg-config --libs libcrypto` and `-lcrypt`; musl has
 # no libcrypt and adbd never calls crypt(), so pass the link line explicitly.
+# files/compat provides the <sys/cdefs.h> that musl lacks (see the header).
 define Build/Compile
 	$(MAKE) -C $(PKG_BUILD_DIR) \
 		$(TARGET_CONFIGURE_OPTS) \
 		TARGET=Linux \
-		CFLAGS="$(TARGET_CFLAGS) $(TARGET_CPPFLAGS)" \
+		CFLAGS="$(TARGET_CFLAGS) $(TARGET_CPPFLAGS) -I$(CURDIR)/files/compat" \
 		LDFLAGS="$(TARGET_LDFLAGS) -Wl,-s" \
 		LIBS="-lc -lpthread -lz -lcrypto" \
 		-f $(PKG_BUILD_DIR)/adbd.mk
