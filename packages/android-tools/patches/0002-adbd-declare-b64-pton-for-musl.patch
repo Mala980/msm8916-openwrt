@@ -1,0 +1,23 @@
+From: MSM8916 OpenWrt fork
+Subject: [PATCH] adbd: declare b64_pton() for musl builds
+
+adb_auth_client.c calls b64_pton() from <resolv.h>. glibc and bionic
+declare it there, musl does not, so gcc 14 rejects the implicit
+declaration. adbd carries its own copy of the NetBSD base64 code in
+base64.c; declare b64_pton() for ADBD_NON_ANDROID (as unsigned char *,
+since u_char is not visible before <sys/types.h> on musl).
+--- a/core/adbd/adb_auth_client.c
++++ b/core/adbd/adb_auth_client.c
+@@ -17,6 +17,12 @@
+ #include <stdio.h>
+ #include <string.h>
+ #include <resolv.h>
++
++#ifdef ADBD_NON_ANDROID
++/* musl's <resolv.h> does not declare the BIND base64 helpers; adbd ships
++ * its own implementation in base64.c. */
++int b64_pton(char const *src, unsigned char *target, size_t targsize);
++#endif
+ #include <cutils/list.h>
+ #include <cutils/sockets.h>
+ 
