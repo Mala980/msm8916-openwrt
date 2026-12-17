@@ -9,7 +9,9 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=android-tools
-PKG_VERSION:=4.2.2+git20130218
+# apk only accepts [0-9][a-z], _suffix, ~hex and -rN in versions: no '+' and no
+# multi-letter words after a dot, so use OpenWrt's ~<short sha> form.
+PKG_VERSION:=4.2.2~9a1d541
 PKG_RELEASE:=1
 
 # Fetch the pinned commit straight from codeload: the git/github_archive
