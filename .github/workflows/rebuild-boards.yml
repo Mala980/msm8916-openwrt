@@ -150,7 +150,11 @@ jobs:
 
           # Pull the current sha256sums (covers every board) and splice the rebuilt lines.
           mkdir -p /tmp/rel
-          gh release download "$TAG" -p sha256sums -O /tmp/sha256sums.old --clobber
+          # A freshly created release may not have sha256sums yet; start from
+          # an empty file instead of failing the download in that case.
+          if ! gh release download "$TAG" -p sha256sums -O /tmp/sha256sums.old --clobber 2>/dev/null; then
+            : > /tmp/sha256sums.old
+          fi
 
           python3 - <<'PY'
           old = open('/tmp/sha256sums.old').read().splitlines()
