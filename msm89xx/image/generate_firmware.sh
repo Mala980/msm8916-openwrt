@@ -100,12 +100,16 @@ fi
 # Default toolchain names
 ###############################################################################
 
-: "${AARCH64_CROSS:=aarch64-openwrt-linux-}"
-: "${AARCH64_CC:=aarch64-openwrt-linux-gcc}"
-: "${AARCH64_AS:=aarch64-openwrt-linux-as}"
-: "${AARCH64_LD:=aarch64-openwrt-linux-ld}"
-: "${AARCH64_AR:=aarch64-openwrt-linux-ar}"
-: "${AARCH64_OBJCOPY:=aarch64-openwrt-linux-objcopy}"
+# The OpenWrt target toolchain is ARM32 (toolchain-arm_cortex-a7_neon-vfpv4_*)
+# and does not include an AArch64 compiler.  qhypstub is small AArch64
+# assembly, so build it with the host aarch64-linux-gnu toolchain installed by
+# devenv/dependencies.sh (or an aarch64-openwrt toolchain if one is staged).
+: "${AARCH64_CROSS:=aarch64-linux-gnu-}"
+: "${AARCH64_CC:=${AARCH64_CROSS}gcc}"
+: "${AARCH64_AS:=${AARCH64_CROSS}as}"
+: "${AARCH64_LD:=${AARCH64_CROSS}ld}"
+: "${AARCH64_AR:=${AARCH64_CROSS}ar}"
+: "${AARCH64_OBJCOPY:=${AARCH64_CROSS}objcopy}"
 : "${ARM_CROSS:=arm-none-eabi-}"
 
 ###############################################################################
@@ -120,11 +124,13 @@ command -v "${AARCH64_CC}" >/dev/null ||
     exit 1
 }
 
-command -v "${AARCH64_AS}" >/dev/null ||
-{
-    echo "[!] Error: ${AARCH64_AS} not found"
-    exit 1
-}
+for tool in "${AARCH64_AS}" "${AARCH64_LD}" "${AARCH64_AR}" "${AARCH64_OBJCOPY}"; do
+    command -v "$tool" >/dev/null ||
+    {
+        echo "[!] Error: $tool not found"
+        exit 1
+    }
+done
 
 command -v "${ARM_CROSS}gcc" >/dev/null ||
 {

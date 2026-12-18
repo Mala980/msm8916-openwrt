@@ -2,7 +2,7 @@
 
 [![OpenWrt Version](https://img.shields.io/badge/OpenWrt-25.12.5-blue.svg)](https://openwrt.org/)
 [![Kernel](https://img.shields.io/badge/Linux_Kernel-6.12-green.svg)](https://kernel.org/)
-[![Architecture](https://img.shields.io/badge/Arch-aarch64-orange.svg)](https://en.wikipedia.org/wiki/AArch64)
+[![Architecture](https://img.shields.io/badge/Arch-armv7-orange.svg)](https://en.wikipedia.org/wiki/ARM_architecture_family)
 [![License](https://img.shields.io/badge/License-GPL--2.0-lightgrey.svg)](LICENSE)
 
 A production-ready, fully open-source OpenWrt port for Qualcomm Snapdragon 410 (MSM8916 / MSM8939) based 4G LTE USB modems, dongles, and pocket routers.
@@ -589,8 +589,8 @@ The feed is **signed with a pinned key**. Every image ships the matching public 
 ```bash
 cat << 'EOF' > /etc/apk/repositories.d/customfeeds.list
 https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/targets/msm89xx/msm8916/packages/packages.adb
-https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/packages/aarch64_generic/base/packages.adb
-https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/packages/aarch64_generic/packages/packages.adb
+https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/packages/arm_cortex-a7_neon-vfpv4/base/packages.adb
+https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/packages/arm_cortex-a7_neon-vfpv4/packages/packages.adb
 EOF
 
 apk update

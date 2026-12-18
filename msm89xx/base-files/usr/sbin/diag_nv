@@ -2,9 +2,9 @@
 #
 # diag_nv - read or write a modem NV item BY ID over the SMD DIAG channel.
 #
-# The implementation is the static aarch64 binary /usr/libexec/diag_nv.bin;
-# this wrapper exists to provide a real --help and to keep the binary out of
-# the command namespace.
+# The implementation is the target-compiled binary /usr/libexec/diag_nv.bin
+# installed by the diag-nv package; this wrapper exists to provide a real
+# --help and to keep the binary out of the command namespace.
 #
 case "${1:-}" in
 	-h|--help)

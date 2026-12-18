@@ -53,10 +53,10 @@ CONFIG_PACKAGE_kmod-crypto-lib-poly1305=y
 CONFIG_PACKAGE_kmod-fs-btrfs=m
 CONFIG_PACKAGE_kmod-fs-exfat=m
 CONFIG_PACKAGE_kmod-fs-f2fs=m
-CONFIG_PACKAGE_kmod-gre=m
+CONFIG_PACKAGE_kmod-gre=y
 CONFIG_PACKAGE_kmod-hci-uart=m
 CONFIG_PACKAGE_kmod-ipt-tproxy=m
-CONFIG_PACKAGE_kmod-l2tp=m
+CONFIG_PACKAGE_kmod-l2tp=y
 CONFIG_PACKAGE_kmod-lib-lzo=y
 CONFIG_PACKAGE_kmod-nft-tproxy=m
 CONFIG_PACKAGE_kmod-sched-bbr=m
@@ -249,20 +249,26 @@ CONFIG_PACKAGE_kmod-hid-generic=m
 # Same rule as above: "=m" builds the module into the feed but does NOT install it.
 
 # VPN / IPsec / tunneling
+# Installed in the image so the VPN dashboard works out of the box
+# (previously supplied as prebuilt aarch64 files in base-files).
+CONFIG_PACKAGE_kmod-pptp=y
+CONFIG_PACKAGE_kmod-mppe=y
+CONFIG_PACKAGE_kmod-pppol2tp=y
+CONFIG_PACKAGE_ppp-mod-pptp=y
+CONFIG_PACKAGE_ppp-mod-pppol2tp=y
+CONFIG_PACKAGE_xl2tpd=y
+CONFIG_PACKAGE_sstp-client=y
+CONFIG_PACKAGE_luci-proto-sstp=y
+CONFIG_PACKAGE_libopenssl-legacy=y
+CONFIG_PACKAGE_diag-nv=y
 CONFIG_PACKAGE_kmod-ipsec=m
 CONFIG_PACKAGE_kmod-ipsec4=m
 CONFIG_PACKAGE_kmod-ipsec6=m
 CONFIG_PACKAGE_kmod-ipt-ipsec=m
 CONFIG_PACKAGE_kmod-xfrm-interface=m
 CONFIG_PACKAGE_kmod-nft-xfrm=m
-CONFIG_PACKAGE_kmod-pptp=y
-CONFIG_PACKAGE_kmod-mppe=y
-CONFIG_PACKAGE_ppp-mod-pptp=y
-CONFIG_PACKAGE_sstp-client=y
-CONFIG_PACKAGE_luci-proto-sstp=y
 CONFIG_PACKAGE_openvpn-openssl=y
 CONFIG_PACKAGE_kmod-tun=y
-CONFIG_PACKAGE_kmod-pppol2tp=m
 CONFIG_PACKAGE_kmod-l2tp-ip=m
 CONFIG_PACKAGE_kmod-l2tp-eth=m
 # CONFIG_PACKAGE_kmod-batman-adv is not set

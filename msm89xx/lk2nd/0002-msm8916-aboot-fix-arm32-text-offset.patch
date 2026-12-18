@@ -1,0 +1,22 @@
+diff --git a/app/aboot/aboot.c b/app/aboot/aboot.c
+index b44a5c2..facb3c2 100644
+--- a/app/aboot/aboot.c
++++ b/app/aboot/aboot.c
+@@ -2073,7 +2073,7 @@ int boot_linux_from_mmc(void)
+ 		}
+ 	}
+ 
+-	if (kptr->text_offset > 2 * 1024 * 1024)
++	if (IS_ARM64(kptr) && kptr->text_offset > 2 * 1024 * 1024)
+ 		kptr->text_offset = 0; // HACK
+ 
+ 	/*
+@@ -3384,7 +3384,7 @@ void cmd_boot(const char *arg, void *data, unsigned sz)
+ 		kernel_size = hdr->kernel_size;
+ 	}
+ 
+-	if (kptr->text_offset > 2 * 1024 * 1024)
++	if (IS_ARM64(kptr) && kptr->text_offset > 2 * 1024 * 1024)
+ 		kptr->text_offset = 0; // HACK
+ 
+ 	/*

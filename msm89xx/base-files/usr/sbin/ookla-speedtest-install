@@ -27,6 +27,7 @@ BASE_URL="${OOKLA_BASE_URL:-https://install.speedtest.net/app/cli}"
 sha256_for() {
 	case "$1" in
 		aarch64) echo "3953d231da3783e2bf8904b6dd72767c5c6e533e163d3742fd0437affa431bd3" ;;
+		armhf) echo "e45fcdebbd8a185553535533dd032d6b10bc8c64eee4139b1147b9c09835d08d" ;;
 		*) echo "" ;;
 	esac
 }
@@ -51,13 +52,19 @@ remove() {
 }
 
 install() {
-	local arch sum tmp url
+	local arch pkg_arch sum tmp url
 
 	arch="$(uname -m)"
-	sum="$(sha256_for "$arch")"
+	case "$arch" in
+		aarch64|arm64) pkg_arch=aarch64 ;;
+		armv7l|armv8l|armv7*) pkg_arch=armhf ;;
+		*) die "no pinned Speedtest CLI build for architecture '$arch'" ;;
+	esac
+
+	sum="$(sha256_for "$pkg_arch")"
 	[ -n "$sum" ] || die "no pinned Speedtest CLI build for architecture '$arch'"
 
-	url="$BASE_URL/ookla-speedtest-$VERSION-linux-$arch.tgz"
+	url="$BASE_URL/ookla-speedtest-$VERSION-linux-$pkg_arch.tgz"
 	tmp="$(mktemp -d /tmp/ookla.XXXXXX)" || die "cannot create a temporary directory"
 	trap 'rm -rf "$tmp"' EXIT
 

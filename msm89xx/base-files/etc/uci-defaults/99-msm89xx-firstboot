@@ -61,8 +61,8 @@ sed -i \
 
 cat << 'EOF' > /etc/apk/repositories.d/customfeeds.list
 https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/targets/msm89xx/msm8916/packages/packages.adb
-https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/packages/aarch64_generic/base/packages.adb
-https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/packages/aarch64_generic/packages/packages.adb
+https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/packages/arm_cortex-a7_neon-vfpv4/base/packages.adb
+https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/packages/arm_cortex-a7_neon-vfpv4/packages/packages.adb
 EOF
 
 # Ensure repository signing key for akbar-npj custom feeds exists.

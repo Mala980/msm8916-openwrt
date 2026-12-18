@@ -53,6 +53,16 @@ DEFAULT_PACKAGES += rmtfs qcom-carrier-autocfg
 # Interactive/debug helpers wanted on every board: `stty` (terminal control,
 # e.g. for the serial console) and `xxd` (hex dumps).
 DEFAULT_PACKAGES += coreutils-stty xxd
+# DIAG NV read/write helper rebuilt for the target architecture (the
+# /usr/sbin/diag_nv wrapper calls the package-provided /usr/libexec/diag_nv.bin).
+DEFAULT_PACKAGES += diag-nv
+# VPN clients advertised by the LuCI VPN dashboard.  These used to be shipped
+# as prebuilt aarch64 binaries/modules in base-files; install them from the
+# target-built OpenWrt packages instead so every board has working L2TP, PPTP
+# and SSTP.  libopenssl-legacy provides the legacy provider sstpc requires,
+# and ppp-mod-pptp/pppol2tp are built against ppp's plugin directory.
+DEFAULT_PACKAGES += xl2tpd ppp-mod-pptp ppp-mod-pppol2tp
+DEFAULT_PACKAGES += sstp-client luci-proto-sstp libopenssl-legacy
 # Physical reset button bridge.  These dongles have no Ethernet and no
 # accessible UART, so the on-board Restart button (a `gpio-keys` node in the
 # DTS) is the only way to reach failsafe mode.  kmod-gpio-button-hotplug binds

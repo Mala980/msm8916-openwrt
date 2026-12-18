@@ -52,7 +52,7 @@ jobs:
         with:
           path: |
             openwrt/dl
-            openwrt/staging_dir/toolchain-aarch64_generic_gcc-14.3.0_musl
+            openwrt/staging_dir/toolchain-arm_cortex-a7+neon-vfpv4_gcc-14.3.0_musl_eabi
             openwrt/staging_dir/host
           key: openwrt-cache-${{ steps.vars.outputs.version }}-${{ hashFiles('openwrt/feeds.conf.default', 'diffconfigs/hmuf02v5') }}-${{ github.run_id }}
           restore-keys: |
@@ -112,7 +112,7 @@ jobs:
           mkdir -p /tmp/gh-pages-site/releases/${{ steps.vars.outputs.version }}/targets/msm89xx/msm8916
           mkdir -p /tmp/gh-pages-site/releases/${{ steps.vars.outputs.version }}/packages
           cp -a openwrt/bin/targets/msm89xx/msm8916/packages /tmp/gh-pages-site/releases/${{ steps.vars.outputs.version }}/targets/msm89xx/msm8916/
-          cp -a openwrt/bin/packages/aarch64_generic /tmp/gh-pages-site/releases/${{ steps.vars.outputs.version }}/packages/
+          cp -a openwrt/bin/packages/arm_cortex-a7_neon-vfpv4 /tmp/gh-pages-site/releases/${{ steps.vars.outputs.version }}/packages/
           # Publish the feed signing key (public half of APK_SIGNING_KEY) both in
           # the versioned release dir and at a stable, version-independent path.
           # Devices run apk-key-refresh, which fetches the stable URL at boot to

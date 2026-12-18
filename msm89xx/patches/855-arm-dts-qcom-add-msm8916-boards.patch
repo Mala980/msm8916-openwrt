@@ -1,0 +1,53 @@
+Subject: [PATCH] arm: dts: qcom: add MSM8916 modem stick boards for ARMv7
+
+--- a/arch/arm/boot/dts/qcom/Makefile
++++ b/arch/arm/boot/dts/qcom/Makefile
+@@ -35,6 +35,12 @@
+ 	qcom-msm8916-samsung-e7.dtb \
+ 	qcom-msm8916-samsung-grandmax.dtb \
+ 	qcom-msm8916-samsung-serranove.dtb \
++	msm8916-generic-hmuf02v5.dtb \
++	msm8916-generic-mf800b.dtb \
++	msm8916-generic-uf02.dtb \
++	msm8916-generic-ufi001b.dtb \
++	msm8916-generic-ufi003_mb_v02.dtb \
++	msm8916-yiming-uz801v3.dtb \
+ 	qcom-msm8926-htc-memul.dtb \
+ 	qcom-msm8926-microsoft-superman-lte.dtb \
+ 	qcom-msm8926-microsoft-tesla.dtb \
+--- /dev/null
++++ b/arch/arm/boot/dts/qcom/msm8916-generic-hmuf02v5.dts
+@@ -0,0 +1,3 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include "arm64/qcom/msm8916-generic-hmuf02v5.dts"
++#include "qcom-msm8916-smp.dtsi"
+--- /dev/null
++++ b/arch/arm/boot/dts/qcom/msm8916-generic-mf800b.dts
+@@ -0,0 +1,3 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include "arm64/qcom/msm8916-generic-mf800b.dts"
++#include "qcom-msm8916-smp.dtsi"
+--- /dev/null
++++ b/arch/arm/boot/dts/qcom/msm8916-generic-uf02.dts
+@@ -0,0 +1,3 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include "arm64/qcom/msm8916-generic-uf02.dts"
++#include "qcom-msm8916-smp.dtsi"
+--- /dev/null
++++ b/arch/arm/boot/dts/qcom/msm8916-generic-ufi001b.dts
+@@ -0,0 +1,3 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include "arm64/qcom/msm8916-generic-ufi001b.dts"
++#include "qcom-msm8916-smp.dtsi"
+--- /dev/null
++++ b/arch/arm/boot/dts/qcom/msm8916-generic-ufi003_mb_v02.dts
+@@ -0,0 +1,3 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include "arm64/qcom/msm8916-generic-ufi003_mb_v02.dts"
++#include "qcom-msm8916-smp.dtsi"
+--- /dev/null
++++ b/arch/arm/boot/dts/qcom/msm8916-yiming-uz801v3.dts
+@@ -0,0 +1,3 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include "arm64/qcom/msm8916-yiming-uz801v3.dts"
++#include "qcom-msm8916-smp.dtsi"
