@@ -68,15 +68,15 @@ if [ -n "${STAGING_DIR:-}" ]; then
 
         export PATH="$TOOLCHAIN_DIR/bin:$PATH"
 
-        AARCH64_PREFIX="$(
-            ls \
-                "$TOOLCHAIN_DIR/bin/"aarch64-openwrt-linux-musl-gcc \
-                "$TOOLCHAIN_DIR/bin/"aarch64-openwrt-linux-gcc \
-                2>/dev/null |
-            head -1 |
-            xargs -r basename |
-            sed 's/-gcc$//'
-        )"
+        AARCH64_PREFIX=""
+        for candidate in \
+            "$TOOLCHAIN_DIR/bin/aarch64-openwrt-linux-musl-gcc" \
+            "$TOOLCHAIN_DIR/bin/aarch64-openwrt-linux-gcc"; do
+            if [ -x "$candidate" ]; then
+                AARCH64_PREFIX="$(basename "$candidate" -gcc)"
+                break
+            fi
+        done
 
         if [ -n "$AARCH64_PREFIX" ]; then
 
