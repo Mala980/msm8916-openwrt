@@ -159,8 +159,8 @@ jobs:
             usr/lib/pppd/2.5.2/sstp-pppd-plugin.so \
             usr/lib/pppd/2.5.2/pptp.so \
             usr/lib/pppd/2.5.2/pppol2tp.so \
-            usr/lib/netifd/proto/sstp.sh \
-            usr/lib/netifd/proto/l2tp.sh \
+            lib/netifd/proto/sstp.sh \
+            lib/netifd/proto/l2tp.sh \
             usr/libexec/diag_nv.bin \
             etc/init.d/xl2tpd \
             etc/config/xl2tp \
