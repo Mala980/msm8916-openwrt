@@ -60,9 +60,11 @@ DEFAULT_PACKAGES += diag-nv
 # as prebuilt aarch64 binaries/modules in base-files; install them from the
 # target-built OpenWrt packages instead so every board has working L2TP, PPTP
 # and SSTP.  libopenssl-legacy provides the legacy provider sstpc requires,
-# and ppp-mod-pptp/pppol2tp are built against ppp's plugin directory.
+# ppp-mod-pptp/pppol2tp are built against ppp's plugin directory, and
+# sstp-pppd-plugin-link puts sstp-client's plugin where pppd searches for it.
 DEFAULT_PACKAGES += xl2tpd ppp-mod-pptp ppp-mod-pppol2tp
 DEFAULT_PACKAGES += sstp-client luci-proto-sstp libopenssl-legacy
+DEFAULT_PACKAGES += sstp-pppd-plugin-link
 # Physical reset button bridge.  These dongles have no Ethernet and no
 # accessible UART, so the on-board Restart button (a `gpio-keys` node in the
 # DTS) is the only way to reach failsafe mode.  kmod-gpio-button-hotplug binds
