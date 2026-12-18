@@ -118,19 +118,19 @@ jobs:
           test -d "$ARCH_FEED"
           echo "apk count: $(find "$ARCH_FEED" -type f -name '*.apk' | wc -l)"
           for pat in 'diag-nv-*.apk' 'xl2tpd-*.apk' 'sstp-client-*.apk' 'luci-proto-sstp-*.apk' 'libopenssl-legacy-*.apk' 'ppp-mod-pptp-*.apk' 'ppp-mod-pppol2tp-*.apk'; do
-            hit=$(find "$ARCH_FEED" -type f -name "$pat" | head -1)
+            hit=$(find "$ARCH_FEED" -type f -name "$pat" -print -quit)
             echo "feed $pat -> ${hit:-MISSING}"
             test -n "$hit"
           done
           echo "=== target kmod packages ==="
           TARGET_FEED=openwrt/bin/targets/msm89xx/msm8916/packages
           for pat in 'kmod-pptp-*.apk' 'kmod-mppe-*.apk' 'kmod-pppol2tp-*.apk' 'kmod-gre-*.apk' 'kmod-l2tp-*.apk'; do
-            hit=$(find "$TARGET_FEED" -type f -name "$pat" | head -1)
+            hit=$(find "$TARGET_FEED" -type f -name "$pat" -print -quit)
             echo "target $pat -> ${hit:-MISSING}"
             test -n "$hit"
           done
           echo "=== kernel config ==="
-          KC=$(find openwrt/build_dir -path '*/linux-6.12.94/.config' | head -1)
+          KC=$(sudo find openwrt/build_dir -path '*/linux-6.12.94/.config' -print -quit 2>/dev/null)
           test -n "$KC"
           for opt in CONFIG_ARM=y CONFIG_CPU_V7=y CONFIG_ARCH_QCOM=y \
             CONFIG_CRYPTO_AES_ARM=y CONFIG_CRYPTO_AES_ARM_CE=y \
@@ -141,14 +141,14 @@ jobs:
             echo "kernel config ok: $opt"
           done
           echo "=== kernel image arch ==="
-          find openwrt/build_dir -maxdepth 4 -type f \( -name vmlinux -o -name Image \) -print | while read -r f; do file "$f"; done | head -20
-          VMLINUX=$(find openwrt/build_dir -maxdepth 4 -type f -name vmlinux | head -1)
+          VMLINUX=$(sudo find openwrt/build_dir -maxdepth 4 -type f -name vmlinux -print -quit 2>/dev/null)
           test -n "$VMLINUX"
+          file "$VMLINUX"
           file "$VMLINUX" | grep -q 'ELF 32-bit'
           echo "=== DTBs ==="
-          find openwrt/build_dir -type f -name 'msm8916-*.dtb' -print | head -30
+          sudo find openwrt/build_dir -type f -name 'msm8916-*.dtb' -print 2>/dev/null | sort
           echo "=== rootfs ==="
-          ROOT=$(find openwrt/build_dir -maxdepth 2 -type d -name 'root-msm89xx' | head -1)
+          ROOT=$(sudo find openwrt/build_dir -maxdepth 2 -type d -name 'root-msm89xx' -print -quit 2>/dev/null)
           test -n "$ROOT"
           for f in \
             usr/sbin/diag_nv \
@@ -174,8 +174,8 @@ jobs:
           test "$(readlink "$ROOT/usr/lib/pppd/2.5.2/sstp-pppd-plugin.so")" = "../../sstp-pppd-plugin.so"
           test -f "$ROOT/usr/lib/pppd/2.5.2/../../sstp-pppd-plugin.so"
           echo "sstp/luci files:"
-          find "$ROOT" \( -path '*sstp*' -o -path '*luci-proto-sstp*' \) | sort
-          test -n "$(find "$ROOT" -path '*/protocol/sstp.js' -print -quit)"
+          sudo find "$ROOT" \( -path '*sstp*' -o -path '*luci-proto-sstp*' \) 2>/dev/null | sort
+          test -n "$(sudo find "$ROOT" -path '*/protocol/sstp.js' -print -quit 2>/dev/null)"
           echo "=== rootfs ELF arch ==="
           for f in usr/bin/sstpc usr/sbin/xl2tpd usr/libexec/diag_nv.bin usr/lib/sstp-pppd-plugin.so usr/lib/pppd/2.5.2/pptp.so usr/lib/pppd/2.5.2/pppol2tp.so; do
             out=$(file "$ROOT/$f")
@@ -183,9 +183,9 @@ jobs:
             echo "$out" | grep -q 'ELF 32-bit'
           done
           echo "=== rootfs kernel modules ==="
-          find "$ROOT/lib/modules" -type f \( -name 'pptp.ko*' -o -name 'ppp_mppe.ko*' -o -name 'l2tp_core.ko*' -o -name 'l2tp_netlink.ko*' -o -name 'l2tp_ppp.ko*' -o -name 'gre.ko*' -o -name 'ip_gre.ko*' \) | sort
+          sudo find "$ROOT/lib/modules" -type f \( -name 'pptp.ko*' -o -name 'ppp_mppe.ko*' -o -name 'l2tp_core.ko*' -o -name 'l2tp_netlink.ko*' -o -name 'l2tp_ppp.ko*' -o -name 'gre.ko*' -o -name 'ip_gre.ko*' \) 2>/dev/null | sort
           for m in pptp ppp_mppe l2tp_core l2tp_netlink l2tp_ppp gre ip_gre; do
-            test -n "$(find "$ROOT/lib/modules" -type f -name "$m.ko*" -print -quit)" || { echo "missing module $m"; exit 1; }
+            test -n "$(sudo find "$ROOT/lib/modules" -type f -name "$m.ko*" -print -quit 2>/dev/null)" || { echo "missing module $m"; exit 1; }
           done
           echo "=== boot images ==="
           python3 - <<'PY2'
