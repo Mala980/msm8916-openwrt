@@ -41,7 +41,7 @@ USAGE
 		;;
 esac
 
-KEY_URL="${KEY_URL:-https://akbar-npj.github.io/msm8916-openwrt/public-key.pem}"
+KEY_URL="${KEY_URL:-https://mala980.github.io/msm8916-openwrt/public-key.pem}"
 KEY_FILE="${KEY_FILE:-/etc/apk/keys/akbar-npj-v25.12.5.pem}"
 TMP_FILE="/tmp/.apk-key-refresh.$$"
 

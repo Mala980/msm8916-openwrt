@@ -141,15 +141,15 @@ The workflow automatically serves an OpenWrt APK package repository over GitHub 
 
 ### Feed URLs:
 - **Target Drivers & Kmods**:
-  `https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/targets/msm89xx/msm8916/packages`
+  `https://mala980.github.io/msm8916-openwrt/releases/25.12.5/targets/msm89xx/msm8916/packages`
 - **Base Architecture Packages**:
-  `https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/packages/aarch64_generic/base`
+  `https://mala980.github.io/msm8916-openwrt/releases/25.12.5/packages/aarch64_generic/base`
 
 ### On-Device Configuration:
 Add these repositories to `/etc/apk/repositories.d/customfeeds.list`:
 ```text
-https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/targets/msm89xx/msm8916/packages
-https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/packages/aarch64_generic/base
+https://mala980.github.io/msm8916-openwrt/releases/25.12.5/targets/msm89xx/msm8916/packages
+https://mala980.github.io/msm8916-openwrt/releases/25.12.5/packages/aarch64_generic/base
 ```
 
 Install packages over the air:
@@ -223,7 +223,7 @@ OpenWrt generates a **random key per build** unless `openwrt/private-key.pem` al
 - **CI:** Step 4 writes it to `openwrt/private-key.pem` and **fails the build** if the secret is unset, so an ephemeral key can never be produced by accident again.
 - **Image:** the matching public key is embedded at `/etc/apk/keys/akbar-npj-v25.12.5.pem` via `msm89xx/base-files/`, and re-created by `99-msm89xx-firstboot`.
 - **Published:** the release job copies `openwrt/public-key.pem` both to the versioned dir and to the stable path:
-  `https://akbar-npj.github.io/msm8916-openwrt/public-key.pem`
+  `https://mala980.github.io/msm8916-openwrt/public-key.pem`
 
 ### On-device self-heal (`apk-key-refresh`)
 

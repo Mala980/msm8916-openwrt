@@ -36,7 +36,9 @@ jobs:
         id: vars
         run: |
           VERSION=$(cat version 2>/dev/null || echo "25.12.5")
+          BASE="${VERSION%-r*}"
           echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          echo "base=${BASE}" >> $GITHUB_OUTPUT
           if [ -n "${{ github.event.inputs.release_tag }}" ]; then
             TAG="${{ github.event.inputs.release_tag }}"
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
@@ -45,7 +47,7 @@ jobs:
             TAG="v${VERSION}"
           fi
           echo "tag=${TAG}" >> $GITHUB_OUTPUT
-          echo "Building for Tag: ${TAG}, OpenWrt Version: ${VERSION}"
+          echo "Building for Tag: ${TAG}, OpenWrt Version: ${VERSION}, Feed base: ${BASE}"
 
       - name: Cache OpenWrt Downloads & Toolchain
         uses: actions/cache@v5
@@ -109,15 +111,24 @@ jobs:
 
       - name: Prepare GitHub Pages Feed Repository
         run: |
-          mkdir -p /tmp/gh-pages-site/releases/${{ steps.vars.outputs.version }}/targets/msm89xx/msm8916
-          mkdir -p /tmp/gh-pages-site/releases/${{ steps.vars.outputs.version }}/packages
-          cp -a openwrt/bin/targets/msm89xx/msm8916/packages /tmp/gh-pages-site/releases/${{ steps.vars.outputs.version }}/targets/msm89xx/msm8916/
-          cp -a openwrt/bin/packages/aarch64_generic /tmp/gh-pages-site/releases/${{ steps.vars.outputs.version }}/packages/
-          # Publish the feed signing key (public half of APK_SIGNING_KEY) both in
-          # the versioned release dir and at a stable, version-independent path.
+          BASE="${{ steps.vars.outputs.base }}"
+          VERSION="${{ steps.vars.outputs.version }}"
+          # Devices point CONFIG_VERSION_REPO at releases/<base> (without the
+          # -rN suffix). Publish the promoted base path and the exact version
+          # path so both the firmware feeds and version-pinned downloads work.
+          DIRS="$BASE"
+          [ "$VERSION" != "$BASE" ] && DIRS="$DIRS $VERSION"
+          for DIR in $DIRS; do
+            mkdir -p "/tmp/gh-pages-site/releases/${DIR}/targets/msm89xx/msm8916"
+            mkdir -p "/tmp/gh-pages-site/releases/${DIR}/packages"
+            cp -a openwrt/bin/targets/msm89xx/msm8916/packages "/tmp/gh-pages-site/releases/${DIR}/targets/msm89xx/msm8916/"
+            cp -a openwrt/bin/packages/aarch64_generic "/tmp/gh-pages-site/releases/${DIR}/packages/"
+            # Publish the feed signing key (public half of APK_SIGNING_KEY)
+            [ -f openwrt/public-key.pem ] && cp openwrt/public-key.pem "/tmp/gh-pages-site/releases/${DIR}/public-key.pem" || true
+          done
+          # Publish the feed signing key at a stable, version-independent path.
           # Devices run apk-key-refresh, which fetches the stable URL at boot to
           # self-heal a stale embedded key (see msm89xx/base-files/usr/sbin/apk-key-refresh).
-          [ -f openwrt/public-key.pem ] && cp openwrt/public-key.pem /tmp/gh-pages-site/releases/${{ steps.vars.outputs.version }}/public-key.pem || true
           [ -f openwrt/public-key.pem ] && cp openwrt/public-key.pem /tmp/gh-pages-site/public-key.pem || true
 
       - name: Deploy Package Feeds to GitHub Pages (gh-pages branch)
