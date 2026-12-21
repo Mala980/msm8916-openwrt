@@ -34,7 +34,7 @@ function formatUdcState(info) {
     } else if (state == 'unbound') {
         note = ' (' + _('gadget not bound') + ')';
     } else {
-        note = ' (' + _('auto-recovering') + ')';
+        note = ' (' + _('not configured') + ')';
     }
 
     return E('span', { 'style': 'color: ' + color },
@@ -98,7 +98,7 @@ return view.extend({
             } else {
                 if (msg.indexOf('Cannot send after socket shutdown') >= 0 ||
                     msg.indexOf('ESHUTDOWN') >= 0)
-                    msg += '\n' + _('Hint: the USB host is not connected or has not configured the gadget yet. Wait until the UDC state is "configured"; the auto-recover watchdog will restart the gadget if it gets stuck.');
+                    msg += '\n' + _('Hint: the USB host is not connected or has not configured the gadget yet. Wait until the UDC state is "configured"; the boot-time auto-recover restarts the gadget once at boot when a USB link is present and the UDC gets stuck.');
                 output.style.display = 'block';
                 output.textContent = _('Failed (exit code %d): ').format(res.code) + msg;
                 ui.addNotification(null,
@@ -171,7 +171,7 @@ return view.extend({
                 E('td', { 'class': 'td left', 'id': 'hid_udc_state' }, formatUdcState(udcInfo))
             ]),
             E('tr', { 'class': 'tr' }, [
-                E('td', { 'class': 'td left' }, E('strong', {}, _('Auto-recover'))),
+                E('td', { 'class': 'td left' }, E('strong', {}, _('Auto-recover (boot)'))),
                 E('td', { 'class': 'td left' },
                     autoRecover == '1'
                         ? E('span', { 'style': 'color: green' }, '● ' + _('Enabled'))
