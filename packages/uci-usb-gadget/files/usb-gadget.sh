@@ -30,8 +30,15 @@ CFG_NCM=""
 CFG_ACM=""
 CFG_UMS=""
 CFG_ADB=""
+CFG_HID=""
 
 CFG_ACM_SHELL=""
+
+CFG_HID_TYPE=""
+CFG_HID_REPORT_DESC=""
+CFG_HID_REPORT_LENGTH=""
+CFG_HID_SUBCLASS=""
+CFG_HID_PROTOCOL=""
 
 # FunctionFS instance used by adbd (android-tools-adbd). The name must match
 # the configfs function "ffs.adb" and the mount source "adb".
@@ -71,6 +78,7 @@ load_config() {
     config_get_bool CFG_ACM acm enabled 0
     config_get_bool CFG_UMS ums enabled 0
     config_get_bool CFG_ADB adb enabled 0
+    config_get_bool CFG_HID hid enabled 0
     
     # ACM options
     config_get_bool CFG_ACM_SHELL acm shell 1
@@ -79,6 +87,13 @@ load_config() {
     config_get CFG_UMS_IMAGE ums image_path "/var/lib/usb-gadget/storage.img"
     config_get CFG_UMS_SIZE ums image_size "512M"
     config_get_bool CFG_UMS_READONLY ums readonly 0
+
+    # HID options (only used for type=custom)
+    config_get CFG_HID_TYPE hid type "keyboard"
+    config_get CFG_HID_REPORT_DESC hid report_desc ""
+    config_get CFG_HID_REPORT_LENGTH hid report_length ""
+    config_get CFG_HID_SUBCLASS hid subclass ""
+    config_get CFG_HID_PROTOCOL hid protocol ""
 }
 
 # ============================================================================
@@ -231,6 +246,72 @@ setup_acm() {
     update_inittab_ttygs0 "$CFG_ACM_SHELL"
     
     echo "+ACM"
+}
+
+# Generic HID keyboard/mouse via the configfs "hid" function (f_hid).
+# The report descriptor must be written *before* the function is linked into
+# the configuration: once linked, f_hid bumps its refcnt and configfs rejects
+# report_desc writes with EBUSY.
+# The descriptors below are the standard 63-byte boot keyboard and a 52-byte
+# 3-button/wheel mouse. "custom" reads a binary descriptor from report_desc.
+setup_hid() {
+    log "Enabling HID ($CFG_HID_TYPE)"
+    local func="${CFG_FUNCTIONS_PATH}/hid.usb0"
+    local subclass protocol report_length desc_bytes=""
+
+    mkdir -p "$func"
+
+    case "$CFG_HID_TYPE" in
+        keyboard)
+            subclass=1
+            protocol=1
+            report_length=8
+            desc_bytes='\005\001\011\006\241\001\005\007\031\340\051\347\025\000\045\001\165\001\225\010\201\002\225\001\165\010\201\001\225\005\165\001\005\010\031\001\051\005\221\002\225\001\165\003\221\001\225\006\165\010\025\000\045\145\005\007\031\000\051\145\201\000\300'
+            ;;
+        mouse)
+            subclass=0
+            protocol=0
+            report_length=4
+            desc_bytes='\005\001\011\002\241\001\011\001\241\000\005\011\031\001\051\003\025\000\045\001\225\003\165\001\201\002\225\001\165\005\201\001\005\001\011\060\011\061\011\070\025\201\045\177\165\010\225\003\201\006\300\300'
+            ;;
+        custom)
+            [ -n "$CFG_HID_REPORT_DESC" ] || \
+                error "usbgadget.hid.report_desc is required when type=custom"
+            [ -f "$CFG_HID_REPORT_DESC" ] || \
+                error "HID report descriptor not found: $CFG_HID_REPORT_DESC"
+            [ -n "$CFG_HID_REPORT_LENGTH" ] || \
+                error "usbgadget.hid.report_length is required when type=custom"
+            subclass="${CFG_HID_SUBCLASS:-0}"
+            protocol="${CFG_HID_PROTOCOL:-0}"
+            report_length="$CFG_HID_REPORT_LENGTH"
+            ;;
+        *)
+            error "Unknown usbgadget.hid.type '$CFG_HID_TYPE' (expected keyboard, mouse or custom)"
+            ;;
+    esac
+
+    if [ "$CFG_HID_TYPE" = "custom" ]; then
+        local desc_size
+        desc_size="$(wc -c < "$CFG_HID_REPORT_DESC")"
+        [ "$desc_size" -gt 0 ] && [ "$desc_size" -le 4096 ] || \
+            error "HID report descriptor must be 1..4096 bytes (got $desc_size)"
+        cat "$CFG_HID_REPORT_DESC" > "${func}/report_desc" || \
+            error "Failed to write custom HID report descriptor"
+    else
+        printf '%b' "$desc_bytes" > "${func}/report_desc" || \
+            error "Failed to write built-in HID report descriptor"
+    fi
+
+    sysfs_write "${func}/subclass" "$subclass"
+    sysfs_write "${func}/protocol" "$protocol"
+    sysfs_write "${func}/report_length" "$report_length"
+    # IN endpoint only; host OUTPUT reports (e.g. keyboard LEDs) still use ep0.
+    sysfs_write "${func}/no_out_endpoint" "1"
+
+    # Link only after all attributes are set (see comment above).
+    ln -sf "$func" "${CFG_CONFIG_PATH}/"
+
+    echo "+HID"
 }
 
 setup_ums() {
@@ -445,6 +526,10 @@ setup_gadget() {
         has_wakeup=1
     fi
     
+    if [ "$CFG_HID" = "1" ]; then
+        config_string="${config_string}$(setup_hid)"
+    fi
+
     if [ "$CFG_UMS" = "1" ]; then
         config_string="${config_string}$(setup_ums)"
     fi
@@ -456,7 +541,7 @@ setup_gadget() {
     # Check if any function was enabled
     if [ -z "$config_string" ]; then
         log "WARNING: No USB functions enabled"
-        log "Enable at least one function (rndis, ecm, ncm, acm, ums, or adb)"
+        log "Enable at least one function (rndis, ecm, ncm, acm, ums, adb, or hid)"
         cd /sys/kernel/config/usb_gadget
         rmdir "$CFG_GADGET_NAME" 2>/dev/null || true
         return 1
@@ -572,7 +657,10 @@ status() {
         echo "UDC: $(cat "${CFG_GADGET_PATH}/UDC")"
         echo ""
         echo "Enabled functions:"
-        ls -1 "$CFG_CONFIG_PATH" 2>/dev/null | grep -v strings | sed 's/^/  - /'
+        for f in "$CFG_CONFIG_PATH"/*; do
+            [ -L "$f" ] || continue
+            echo "  - $(basename "$f")"
+        done
         
         # Show ACM status
         if [ "$CFG_ACM" = "1" ]; then
@@ -604,6 +692,18 @@ status() {
                 echo "  adbd - stopped"
             fi
             echo "  host: adb devices"
+        fi
+        
+        # Show HID status
+        if [ "$CFG_HID" = "1" ]; then
+            echo ""
+            echo "HID ($CFG_HID_TYPE):"
+            if [ -c /dev/hidg0 ]; then
+                echo "  /dev/hidg0 - available"
+            else
+                echo "  /dev/hidg0 - not found"
+            fi
+            echo "  type text: hid-typing 'hello'"
         fi
         
         # Show network interfaces

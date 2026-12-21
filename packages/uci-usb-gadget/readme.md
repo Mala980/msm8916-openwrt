@@ -145,6 +145,61 @@ uci commit usbgadget
 asked for an RSA key — every host that plugs in gets a root shell. Keep
 `usbgadget.adb.enabled='0'` unless the stick is on a trusted machine.
 
+### HID (Keyboard / Mouse)
+
+The kernel must provide the configfs HID function (`CONFIG_USB_CONFIGFS_F_HID`,
+built into this target's kernel). The gadget manager creates `hid.usb0` and
+the kernel exposes `/dev/hidg0` on the device.
+
+```bash
+# Enable a USB HID keyboard
+uci set usbgadget.hid.enabled='1'
+uci set usbgadget.hid.type='keyboard'   # keyboard | mouse | custom
+uci commit usbgadget
+/etc/init.d/usb-gadget restart
+
+ls -l /dev/hidg0
+```
+
+Type text on the host with `hid-typing` (US keyboard layout on the host):
+
+```bash
+hid-typing 'Hello from OpenWrt'
+hid-typing -D 25 'slower typing'
+printf 'piped text\n' | hid-typing
+```
+
+Press special keys (repeatable `-k`):
+
+```bash
+hid-typing -k enter
+hid-typing -k up -k up -k enter
+hid-typing -k backspace -k tab -k esc
+hid-typing -r                 # release all keys
+```
+
+`type='mouse'` exposes a 3-button/wheel HID mouse (`/dev/hidg0`, 4-byte
+reports). `type='custom'` reads a binary HID report descriptor from
+`usbgadget.hid.report_desc` and requires `report_length` (optional `subclass`
+and `protocol`):
+
+```bash
+uci set usbgadget.hid.type='custom'
+uci set usbgadget.hid.report_desc='/etc/usb-gadget/my.desc'
+uci set usbgadget.hid.report_length='8'
+uci set usbgadget.hid.subclass='0'
+uci set usbgadget.hid.protocol='0'
+uci commit usbgadget
+/etc/init.d/usb-gadget restart
+```
+
+In LuCI, the **USB Gadget → HID Keyboard** page can send text and special keys
+and shows whether `/dev/hidg0` exists.
+
+**Note:** the host keyboard layout must match US for symbols/uppercase to be
+typed correctly. The HID function can be combined with NCM/ACM/ADB in the same
+composite gadget.
+
 ### Device Information
 
 ```bash

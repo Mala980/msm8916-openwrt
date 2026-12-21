@@ -12,6 +12,8 @@
             },
             "file": {
                 "/etc/config/usbgadget": ["read"],
+                "/dev/hidg0": ["read"],
+                "/usr/bin/hid-typing": ["read"],
                 "/sys/class/udc/*": ["list", "read"],
                 "/sys/kernel/config/usb_gadget/*": ["list", "read"]
             }
@@ -27,7 +29,8 @@
             },
             "file": {
                 "/etc/config/usbgadget": ["write"],
-                "/etc/init.d/usb-gadget": ["exec"]
+                "/etc/init.d/usb-gadget": ["exec"],
+                "/usr/bin/hid-typing": ["exec"]
             },
             "cgi-io": [
                 "exec"

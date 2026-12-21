@@ -40,7 +40,7 @@ define Package/$(PKG_NAME)/description
 	UCI-based USB gadget manager using the kernel configfs interface.
 
 	Configures OpenWrt devices as USB peripherals (RNDIS, ECM, NCM, ACM,
-	Mass Storage) when connected to a host. Hardware-agnostic: auto-detects
+	HID, Mass Storage) when connected to a host. Hardware-agnostic: auto-detects
 	the UDC controller and integrates USB ethernet interfaces into the LAN bridge.
 endef
 
