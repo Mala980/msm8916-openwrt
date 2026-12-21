@@ -586,15 +586,24 @@ The feed is **signed with a pinned key**. Every image ships the matching public 
 
 ### Enable Custom Feeds on Device
 
+Feed roots are separated per architecture (ARMv7: `25.12.5-armv7`, ARMv8: `25.12.5-armv8`) so kmods from one architecture never overwrite the other.
+
+`CONFIG_VERSION_REPO` already configures the userland feeds in `distfeeds.list`; `customfeeds.list` only needs the target kmod feed:
+
 ```bash
+# ARMv7 (armv7 branch)
 cat << 'EOF' > /etc/apk/repositories.d/customfeeds.list
-https://mala980.github.io/msm8916-openwrt/releases/25.12.5/targets/msm89xx/msm8916/packages/packages.adb
-https://mala980.github.io/msm8916-openwrt/releases/25.12.5/packages/arm_cortex-a7_neon-vfpv4/base/packages.adb
-https://mala980.github.io/msm8916-openwrt/releases/25.12.5/packages/arm_cortex-a7_neon-vfpv4/packages/packages.adb
+https://mala980.github.io/msm8916-openwrt/releases/25.12.5-armv7/targets/msm89xx/msm8916/packages/packages.adb
 EOF
+
+# ARMv8 (main branch): replace 25.12.5-armv7 with 25.12.5-armv8 in the URL
 
 apk update
 ```
+
+Feed URLs:
+- **ARMv7**: `releases/25.12.5-armv7/targets/msm89xx/msm8916/packages` and `releases/25.12.5-armv7/packages/arm_cortex-a7_neon-vfpv4/base`
+- **ARMv8**: `releases/25.12.5-armv8/targets/msm89xx/msm8916/packages` and `releases/25.12.5-armv8/packages/aarch64_generic/base`
 
 ### Install Extra Drivers & Packages
 

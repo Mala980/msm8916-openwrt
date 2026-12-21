@@ -113,16 +113,35 @@ jobs:
         run: |
           BASE="${{ steps.vars.outputs.base }}"
           VERSION="${{ steps.vars.outputs.version }}"
-          # Devices point CONFIG_VERSION_REPO at releases/<base> (without the
-          # -rN suffix). Publish the promoted base path and the exact version
-          # path so both the firmware feeds and version-pinned downloads work.
-          DIRS="$BASE"
-          [ "$VERSION" != "$BASE" ] && DIRS="$DIRS $VERSION"
+          INDEX="openwrt/bin/targets/msm89xx/msm8916/packages/index.json"
+          if [ ! -f "$INDEX" ]; then
+            echo "::error::Missing $INDEX; cannot determine package architecture"
+            exit 1
+          fi
+          ARCH="$(jq -r '.architecture // empty' "$INDEX")"
+          case "$ARCH" in
+            aarch64*) ARCH_SLUG="armv8" ;;
+            arm_cortex-a7*) ARCH_SLUG="armv7" ;;
+            *)
+              echo "::error::Unsupported package architecture '$ARCH' in $INDEX"
+              exit 1
+              ;;
+          esac
+          # Keep ARMv7 and ARMv8 kmods/feed metadata in separate roots so the
+          # two builds never overwrite each other on gh-pages. Firmware points
+          # CONFIG_VERSION_REPO at releases/<base>-<arch_slug>.
+          BASE_DIR="${BASE}-${ARCH_SLUG}"
+          VERSION_DIR="${VERSION}-${ARCH_SLUG}"
+          DIRS="$BASE_DIR"
+          if [ "$VERSION_DIR" != "$BASE_DIR" ]; then
+            DIRS="$DIRS $VERSION_DIR"
+          fi
+          echo "Publishing ${ARCH} feed to releases/${BASE_DIR} (and ${VERSION_DIR})"
           for DIR in $DIRS; do
             mkdir -p "/tmp/gh-pages-site/releases/${DIR}/targets/msm89xx/msm8916"
             mkdir -p "/tmp/gh-pages-site/releases/${DIR}/packages"
             cp -a openwrt/bin/targets/msm89xx/msm8916/packages "/tmp/gh-pages-site/releases/${DIR}/targets/msm89xx/msm8916/"
-            cp -a openwrt/bin/packages/arm_cortex-a7_neon-vfpv4 "/tmp/gh-pages-site/releases/${DIR}/packages/"
+            cp -a "openwrt/bin/packages/${ARCH}" "/tmp/gh-pages-site/releases/${DIR}/packages/"
             # Publish the feed signing key (public half of APK_SIGNING_KEY)
             [ -f openwrt/public-key.pem ] && cp openwrt/public-key.pem "/tmp/gh-pages-site/releases/${DIR}/public-key.pem" || true
           done

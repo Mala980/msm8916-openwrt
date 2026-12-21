@@ -27,7 +27,19 @@ fi
 BASE="${VER%-r*}"
 REL="${VER##*-}"
 
-BLOCK=$(printf 'CONFIG_VERSIONOPT=y\nCONFIG_VERSION_FILENAMES=n\nCONFIG_VERSION_DIST="msm8916-openwrt"\nCONFIG_VERSION_NUMBER="%s"\nCONFIG_VERSION_CODE=""\nCONFIG_VERSION_REPO="https://mala980.github.io/msm8916-openwrt/releases/%s/packages"\nCONFIG_VERSION_HOME_URL="https://github.com/akbar-npj/msm8916-openwrt"\nCONFIG_VERSION_BUG_URL="https://github.com/akbar-npj/msm8916-openwrt/issues"' "$VER" "$BASE")
+# Feed roots are separated per architecture so ARMv7 and ARMv8 kmods never
+# overwrite each other on gh-pages. Keep this in sync with
+# .github/workflows/build-and-release.yml.
+if [ -z "${ARCH_SLUG:-}" ]; then
+  if grep -q '^CONFIG_ARM64=y' "$REPO_DIR/msm89xx/config-6.12"; then
+    ARCH_SLUG="armv8"
+  else
+    ARCH_SLUG="armv7"
+  fi
+fi
+FEED_BASE="https://mala980.github.io/msm8916-openwrt/releases/${BASE}-${ARCH_SLUG}"
+
+BLOCK=$(printf 'CONFIG_VERSIONOPT=y\nCONFIG_VERSION_FILENAMES=n\nCONFIG_VERSION_DIST="msm8916-openwrt"\nCONFIG_VERSION_NUMBER="%s"\nCONFIG_VERSION_CODE=""\nCONFIG_VERSION_REPO="%s"\nCONFIG_VERSION_HOME_URL="https://github.com/akbar-npj/msm8916-openwrt"\nCONFIG_VERSION_BUG_URL="https://github.com/akbar-npj/msm8916-openwrt/issues"' "$VER" "$FEED_BASE")
 
 for f in "$REPO_DIR"/diffconfigs/*; do
   [ -f "$f" ] || continue
@@ -36,4 +48,4 @@ for f in "$REPO_DIR"/diffconfigs/*; do
   printf '\n%s\n' "$BLOCK" >> "$f"
 done
 
-echo "version set to $VER (base=$BASE rel=$REL) across all diffconfigs"
+echo "version set to $VER (base=$BASE rel=$REL arch=$ARCH_SLUG) across all diffconfigs"
