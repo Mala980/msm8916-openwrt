@@ -580,7 +580,7 @@ logread -f -e carrier-autocfg
 
 This repository hosts a live APK feed on GitHub Pages with all pre-compiled Qualcomm MSM8916 kernel modules (`kmod-*`) and applications:
 
-* **Landing Page**: https://akbar-npj.github.io/msm8916-openwrt/
+* **Landing Page**: https://mala980.github.io/msm8916-openwrt/
 
 The feed is **signed with a pinned key**. Every image ships the matching public key and a boot service (`apk-key-refresh`) that re-syncs it from a stable URL, so a device flashed with an older image can never be left rejecting the feed with `UNTRUSTED signature`.
 
@@ -588,9 +588,9 @@ The feed is **signed with a pinned key**. Every image ships the matching public 
 
 ```bash
 cat << 'EOF' > /etc/apk/repositories.d/customfeeds.list
-https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/targets/msm89xx/msm8916/packages/packages.adb
-https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/packages/arm_cortex-a7_neon-vfpv4/base/packages.adb
-https://akbar-npj.github.io/msm8916-openwrt/releases/25.12.5/packages/arm_cortex-a7_neon-vfpv4/packages/packages.adb
+https://mala980.github.io/msm8916-openwrt/releases/25.12.5/targets/msm89xx/msm8916/packages/packages.adb
+https://mala980.github.io/msm8916-openwrt/releases/25.12.5/packages/arm_cortex-a7_neon-vfpv4/base/packages.adb
+https://mala980.github.io/msm8916-openwrt/releases/25.12.5/packages/arm_cortex-a7_neon-vfpv4/packages/packages.adb
 EOF
 
 apk update
