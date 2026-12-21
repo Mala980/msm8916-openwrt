@@ -138,6 +138,51 @@ return view.extend({
         };
 
         // =================================================================
+        // HID (Keyboard / Mouse)
+        // =================================================================
+        s = m.section(form.NamedSection, 'hid', 'function',
+            _('HID (Keyboard / Mouse)'),
+            _('Expose the device as a USB HID device. Use the HID Keyboard page or /usr/bin/hid-typing to send keystrokes.'));
+
+        o = s.option(form.Flag, 'enabled', _('Enable HID'));
+        o.rmempty = false;
+
+        o = s.option(form.ListValue, 'type', _('Device Type'));
+        o.value('keyboard', _('Keyboard (boot protocol)'));
+        o.value('mouse', _('Mouse'));
+        o.value('custom', _('Custom report descriptor'));
+        o.default = 'keyboard';
+        o.depends('enabled', '1');
+
+        o = s.option(form.Value, 'report_desc', _('Custom Report Descriptor'),
+            _('Path to a binary HID report descriptor on the device (1-4096 bytes).'));
+        o.depends('type', 'custom');
+
+        o = s.option(form.Value, 'report_length', _('Custom Report Length'),
+            _('Length of one input report in bytes.'));
+        o.datatype = 'range(1,65535)';
+        o.depends('type', 'custom');
+
+        o = s.option(form.Value, 'subclass', _('Custom Subclass'),
+            _('HID interface subclass (0 = none, 1 = boot).'));
+        o.datatype = 'range(0,255)';
+        o.placeholder = '0';
+        o.depends('type', 'custom');
+
+        o = s.option(form.Value, 'protocol', _('Custom Protocol'),
+            _('HID interface protocol (0 = none, 1 = keyboard, 2 = mouse).'));
+        o.datatype = 'range(0,255)';
+        o.placeholder = '0';
+        o.depends('type', 'custom');
+
+        o = s.option(form.DummyValue, '_info', _('Usage'));
+        o.rawhtml = true;
+        o.cfgvalue = function() {
+            return '<strong>' + _('Type text:') + '</strong> <code>hid-typing \'Hello\'</code><br>' +
+                   '<strong>' + _('Special keys:') + '</strong> <code>hid-typing -k enter -k tab</code>';
+        };
+
+        // =================================================================
         // Mass Storage
         // =================================================================
         s = m.section(form.NamedSection, 'ums', 'function', 
