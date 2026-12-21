@@ -35,7 +35,7 @@ function formatUdcState(info) {
     } else if (state == 'unbound') {
         note = ' (' + _('gadget not bound') + ')';
     } else {
-        note = ' (' + _('auto-recovering') + ')';
+        note = ' (' + _('not configured') + ')';
     }
 
     return E('span', { 'style': 'color: ' + color },

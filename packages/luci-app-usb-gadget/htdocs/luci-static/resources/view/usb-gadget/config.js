@@ -66,8 +66,8 @@ return view.extend({
             });
         }
 
-        o = s.option(form.Flag, 'auto_recover', _('Auto-recover UDC state'),
-            _('Watchdog restarts the gadget if the UDC is bound but stays stuck in an intermediate state (powered/default/addressed) instead of configured.'));
+        o = s.option(form.Flag, 'auto_recover', _('Auto-recover UDC state at boot'),
+            _('At boot, if a USB link is detected and the UDC stays stuck in an intermediate state (powered/default/addressed) instead of configured, restart the gadget once. Does nothing if already configured or no USB link is present.'));
         o.default = '1';
         o.rmempty = false;
 
