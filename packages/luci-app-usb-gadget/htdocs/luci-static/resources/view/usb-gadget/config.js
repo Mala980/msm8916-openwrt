@@ -66,8 +66,8 @@ return view.extend({
             });
         }
 
-        o = s.option(form.Flag, 'auto_recover', _('Auto-recover UDC state at boot'),
-            _('At boot, if a USB link is detected and the UDC stays stuck in an intermediate state (powered/default/addressed) instead of configured, restart the gadget once. Does nothing if already configured or no USB link is present.'));
+        o = s.option(form.Flag, 'auto_recover', _('Auto-recover UDC state'),
+            _('At boot, auto-recover runs only when the UDC is already configured (if this option is off, it stays off). If the UDC is not configured at boot, auto-recover stops and this option is turned off automatically.'));
         o.default = '1';
         o.rmempty = false;
 
