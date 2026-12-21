@@ -197,10 +197,12 @@ return view.extend({
 
             E('div', { 'class': 'cbi-section' }, [
                 E('h3', {}, _('Command Line')),
-                E('p', {},
-                    _('The same functionality is available over SSH with ') +
-                    E('code', {}, 'hid-typing \'Hello\'') + ' / ' +
-                    E('code', {}, 'hid-typing -k enter'))
+                E('p', {}, [
+                    _('The same functionality is available over SSH with '),
+                    E('code', {}, 'hid-typing \'Hello\''),
+                    ' / ',
+                    E('code', {}, 'hid-typing -k enter')
+                ])
             ])
         ];
 
