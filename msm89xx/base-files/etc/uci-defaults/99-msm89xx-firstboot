@@ -41,28 +41,29 @@ sed -i \
     /etc/board.json
 
 ###############################################################################
-# Remove the automatically generated target package feed.
+# Configure APK feeds for this architecture.
 #
-# msm89xx is not an official OpenWrt target, therefore:
+# CONFIG_VERSION_REPO points the generated distfeeds.list at the arch-specific
+# GitHub Pages root (releases/<base>-armv8), which hosts both the target kmods
+# and the aarch64_generic userland feeds.
 #
-#   https://downloads.openwrt.org/releases/<version>/targets/msm89xx/msm8916/
-#
-# does not exist.
-#
-# The generic package feeds remain intact.
-#
+# - The msm89xx target feed line is removed from distfeeds here and re-added
+#   below via customfeeds.list.
+# - Drop telephony/video feeds that are not published on GitHub Pages, plus
+#   any legacy malformed "/packages/packages/" entries from older images.
 ###############################################################################
 
 sed -i \
     -e '\|/targets/msm89xx/msm8916/packages|d' \
     -e '\|/smsmanager/packages.adb|d' \
+    -e '\|/telephony/packages.adb|d' \
+    -e '\|/video/packages.adb|d' \
+    -e '\|/packages/packages/|d' \
     /etc/apk/repositories.d/distfeeds.list \
     2>/dev/null || true
 
 cat << 'EOF' > /etc/apk/repositories.d/customfeeds.list
-https://mala980.github.io/msm8916-openwrt/releases/25.12.5/targets/msm89xx/msm8916/packages/packages.adb
-https://mala980.github.io/msm8916-openwrt/releases/25.12.5/packages/aarch64_generic/base/packages.adb
-https://mala980.github.io/msm8916-openwrt/releases/25.12.5/packages/aarch64_generic/packages/packages.adb
+https://mala980.github.io/msm8916-openwrt/releases/25.12.5-armv8/targets/msm89xx/msm8916/packages/packages.adb
 EOF
 
 # Ensure repository signing key for akbar-npj custom feeds exists.

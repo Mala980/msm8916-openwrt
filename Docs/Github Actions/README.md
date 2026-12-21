@@ -139,18 +139,28 @@ jobs:
 
 The workflow automatically serves an OpenWrt APK package repository over GitHub Pages:
 
-### Feed URLs:
+### Feed URLs (per architecture):
+
+Feeds are separated by architecture so ARMv7 and ARMv8 kmods never overwrite each other.
+
+**ARMv8 (`main` / `aarch64_generic`)**:
 - **Target Drivers & Kmods**:
-  `https://mala980.github.io/msm8916-openwrt/releases/25.12.5/targets/msm89xx/msm8916/packages`
+  `https://mala980.github.io/msm8916-openwrt/releases/25.12.5-armv8/targets/msm89xx/msm8916/packages`
 - **Base Architecture Packages**:
-  `https://mala980.github.io/msm8916-openwrt/releases/25.12.5/packages/aarch64_generic/base`
+  `https://mala980.github.io/msm8916-openwrt/releases/25.12.5-armv8/packages/aarch64_generic/base`
+
+**ARMv7 (`armv7` / `arm_cortex-a7_neon-vfpv4`)**:
+- **Target Drivers & Kmods**:
+  `https://mala980.github.io/msm8916-openwrt/releases/25.12.5-armv7/targets/msm89xx/msm8916/packages`
+- **Base Architecture Packages**:
+  `https://mala980.github.io/msm8916-openwrt/releases/25.12.5-armv7/packages/arm_cortex-a7_neon-vfpv4/base`
 
 ### On-Device Configuration:
-Add these repositories to `/etc/apk/repositories.d/customfeeds.list`:
+`CONFIG_VERSION_REPO` already points `distfeeds.list` at the matching architecture root. `customfeeds.list` only needs the target feed:
 ```text
-https://mala980.github.io/msm8916-openwrt/releases/25.12.5/targets/msm89xx/msm8916/packages
-https://mala980.github.io/msm8916-openwrt/releases/25.12.5/packages/aarch64_generic/base
+https://mala980.github.io/msm8916-openwrt/releases/25.12.5-armv8/targets/msm89xx/msm8916/packages/packages.adb
 ```
+(Use `25.12.5-armv7` on the ARMv7 branch.)
 
 Install packages over the air:
 ```bash
