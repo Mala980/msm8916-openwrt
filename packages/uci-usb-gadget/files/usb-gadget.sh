@@ -663,7 +663,7 @@ status() {
         echo "Status: Active (device mode)"
         echo "UDC: $udc"
         echo "UDC state: $udc_state"
-        echo "Auto-recover (boot): $auto_recover"
+        echo "Auto-recover: $auto_recover"
         echo ""
         echo "Enabled functions:"
         for f in "$CFG_CONFIG_PATH"/*; do
