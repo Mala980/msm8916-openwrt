@@ -23,6 +23,7 @@ CFG_DEVICE_VERSION=""
 CFG_MANUFACTURER=""
 CFG_PRODUCT=""
 CFG_UDC_DEVICE=""
+CFG_AUTO_RECOVER="1"
 
 CFG_RNDIS=""
 CFG_ECM=""
@@ -70,6 +71,7 @@ load_config() {
     config_get CFG_MANUFACTURER usb manufacturer "OpenWrt"
     config_get CFG_PRODUCT usb product "USB Gadget"
     config_get CFG_UDC_DEVICE usb udc_device ""
+    config_get_bool CFG_AUTO_RECOVER usb auto_recover 1
     
     # Functions (boolean)
     config_get_bool CFG_RNDIS rndis enabled 0
@@ -652,9 +654,16 @@ status() {
     fi
     
     if [ -d "$CFG_GADGET_PATH" ] && [ -s "${CFG_GADGET_PATH}/UDC" ]; then
+        local udc="$(cat "${CFG_GADGET_PATH}/UDC")"
+        local udc_state="$(cat "/sys/class/udc/${udc}/state" 2>/dev/null)"
+        [ -n "$udc_state" ] || udc_state="unknown"
+        local auto_recover="disabled"
+        [ "$CFG_AUTO_RECOVER" = "1" ] && auto_recover="enabled"
         echo "USB Gadget: $CFG_GADGET_NAME"
         echo "Status: Active (device mode)"
-        echo "UDC: $(cat "${CFG_GADGET_PATH}/UDC")"
+        echo "UDC: $udc"
+        echo "UDC state: $udc_state"
+        echo "Auto-recover: $auto_recover"
         echo ""
         echo "Enabled functions:"
         for f in "$CFG_CONFIG_PATH"/*; do
@@ -698,6 +707,7 @@ status() {
         if [ "$CFG_HID" = "1" ]; then
             echo ""
             echo "HID ($CFG_HID_TYPE):"
+            echo "  UDC state: $udc_state"
             if [ -c /dev/hidg0 ]; then
                 echo "  /dev/hidg0 - available"
             else

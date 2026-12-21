@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=uci-usb-gadget
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_LICENSE:=GPL-2.0-only
 PKG_MAINTAINER:=Miguel Fuertes <hkfuertes@gmail.com>
@@ -51,10 +51,13 @@ endef
 define Package/$(PKG_NAME)/install
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/usb-gadget.sh $(1)/usr/sbin/usb-gadget
+	$(INSTALL_BIN) ./files/usb-gadget-watchdog.sh $(1)/usr/sbin/usb-gadget-watchdog
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/usb-gadget.init $(1)/etc/init.d/usb-gadget
+	$(INSTALL_BIN) ./files/usb-gadget-watchdog.init $(1)/etc/init.d/usb-gadget-watchdog
 	$(INSTALL_DIR) $(1)/etc/rc.d
 	$(LN) ../init.d/usb-gadget $(1)/etc/rc.d/S99usb-gadget
+	$(LN) ../init.d/usb-gadget-watchdog $(1)/etc/rc.d/S99usb-gadget-watchdog
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/usbgadget.config $(1)/etc/config/usbgadget
 endef
@@ -63,6 +66,7 @@ define Package/$(PKG_NAME)/postinst
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] || {
 	/etc/init.d/usb-gadget enable
+	[ -x /etc/init.d/usb-gadget-watchdog ] && /etc/init.d/usb-gadget-watchdog enable
 }
 exit 0
 endef
@@ -70,6 +74,10 @@ endef
 define Package/$(PKG_NAME)/prerm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] || {
+	[ -x /etc/init.d/usb-gadget-watchdog ] && {
+		/etc/init.d/usb-gadget-watchdog stop 2>/dev/null
+		/etc/init.d/usb-gadget-watchdog disable 2>/dev/null
+	}
 	/etc/init.d/usb-gadget stop
 	/etc/init.d/usb-gadget disable
 }

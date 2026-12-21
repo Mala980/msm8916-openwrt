@@ -15,7 +15,9 @@
                 "/dev/hidg0": ["read"],
                 "/usr/bin/hid-typing": ["read"],
                 "/sys/class/udc/*": ["list", "read"],
-                "/sys/kernel/config/usb_gadget/*": ["list", "read"]
+                "/sys/class/udc/*/state": ["read"],
+                "/sys/kernel/config/usb_gadget/*": ["list", "read"],
+                "/sys/kernel/config/usb_gadget/*/UDC": ["read"]
             }
         },
         "write": {

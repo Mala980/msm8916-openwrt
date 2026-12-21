@@ -66,6 +66,11 @@ return view.extend({
             });
         }
 
+        o = s.option(form.Flag, 'auto_recover', _('Auto-recover UDC state'),
+            _('Watchdog restarts the gadget if the UDC is bound but stays stuck in an intermediate state (powered/default/addressed) instead of configured.'));
+        o.default = '1';
+        o.rmempty = false;
+
         // =================================================================
         // RNDIS
         // =================================================================

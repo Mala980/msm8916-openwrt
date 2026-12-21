@@ -3,21 +3,68 @@
 'require fs';
 'require ui';
 'require uci';
+'require poll';
+
+function readUdcState(gadget) {
+    return L.resolveDefault(fs.read('/sys/kernel/config/usb_gadget/' + gadget + '/UDC'), '')
+        .then(function(udc) {
+            udc = (udc || '').trim();
+            if (!udc)
+                return Promise.resolve({ udc: '', state: 'unbound' });
+            return L.resolveDefault(fs.read('/sys/class/udc/' + udc + '/state'), '')
+                .then(function(state) {
+                    return { udc: udc, state: (state || '').trim() || 'unknown' };
+                });
+        })
+        .catch(function() {
+            return { udc: '', state: 'unknown' };
+        });
+}
+
+function formatUdcState(info) {
+    var state = info.state || 'unknown';
+    var color = 'red';
+    var note = '';
+
+    if (state == 'configured') {
+        color = 'green';
+    } else if (state == 'not attached' || state == 'suspended') {
+        color = 'orange';
+        note = ' (' + _('waiting for USB host') + ')';
+    } else if (state == 'unbound') {
+        note = ' (' + _('gadget not bound') + ')';
+    } else {
+        note = ' (' + _('auto-recovering') + ')';
+    }
+
+    return E('span', { 'style': 'color: ' + color },
+        '● ' + (info.udc ? info.udc + ': ' : '') + state + note);
+}
 
 return view.extend({
     load: function() {
-        return Promise.all([
-            uci.load('usbgadget'),
-            L.resolveDefault(fs.stat('/dev/hidg0'), null),
-            L.resolveDefault(fs.stat('/usr/bin/hid-typing'), null)
-        ]);
+        return uci.load('usbgadget').then(function() {
+            var gadget = uci.get('usbgadget', 'usb', 'gadget_name') || 'g1';
+            return Promise.all([
+                L.resolveDefault(fs.stat('/dev/hidg0'), null),
+                L.resolveDefault(fs.stat('/usr/bin/hid-typing'), null),
+                readUdcState(gadget)
+            ]).then(function(data) {
+                return [ gadget, data[0], data[1], data[2] ];
+            });
+        });
     },
 
     render: function(data) {
+        var gadgetName = data[0];
         var hidEnabled = (uci.get('usbgadget', 'hid', 'enabled') == '1');
         var hidType = uci.get('usbgadget', 'hid', 'type') || 'keyboard';
+        var autoRecover = uci.get('usbgadget', 'usb', 'auto_recover');
+        if (autoRecover == null)
+            autoRecover = '1';
         var hidNode = data[1];
         var hasTool = data[2] != null;
+        var udcInfo = data[3];
 
         var DEV = '/dev/hidg0';
         var TOOL = '/usr/bin/hid-typing';
@@ -49,6 +96,9 @@ return view.extend({
                     output.textContent = msg;
                 ui.addNotification(null, E('p', _('Keystrokes sent')), 'info');
             } else {
+                if (msg.indexOf('Cannot send after socket shutdown') >= 0 ||
+                    msg.indexOf('ESHUTDOWN') >= 0)
+                    msg += '\n' + _('Hint: the USB host is not connected or has not configured the gadget yet. Wait until the UDC state is "configured"; the auto-recover watchdog will restart the gadget if it gets stuck.');
                 output.style.display = 'block';
                 output.textContent = _('Failed (exit code %d): ').format(res.code) + msg;
                 ui.addNotification(null,
@@ -117,6 +167,17 @@ return view.extend({
                         : E('span', { 'style': 'color: red' }, '● ' + _('Disabled')))
             ]),
             E('tr', { 'class': 'tr' }, [
+                E('td', { 'class': 'td left' }, E('strong', {}, _('UDC state'))),
+                E('td', { 'class': 'td left', 'id': 'hid_udc_state' }, formatUdcState(udcInfo))
+            ]),
+            E('tr', { 'class': 'tr' }, [
+                E('td', { 'class': 'td left' }, E('strong', {}, _('Auto-recover'))),
+                E('td', { 'class': 'td left' },
+                    autoRecover == '1'
+                        ? E('span', { 'style': 'color: green' }, '● ' + _('Enabled'))
+                        : E('span', { 'style': 'color: gray' }, '● ' + _('Disabled')))
+            ]),
+            E('tr', { 'class': 'tr' }, [
                 E('td', { 'class': 'td left' }, E('strong', {}, _('Gadget device'))),
                 E('td', { 'class': 'td left' },
                     hidNode != null
@@ -131,6 +192,16 @@ return view.extend({
                         : E('span', { 'style': 'color: red' }, '● ' + _('Not installed')))
             ])
         ];
+
+        poll.add(function() {
+            return readUdcState(gadgetName).then(function(info) {
+                var el = document.getElementById('hid_udc_state');
+                if (el) {
+                    el.innerHTML = '';
+                    el.appendChild(formatUdcState(info));
+                }
+            });
+        }, 3);
 
         var viewElements = [
             E('h2', {}, _('USB HID Keyboard')),

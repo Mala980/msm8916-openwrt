@@ -6,21 +6,62 @@
 'require poll';
 'require network';
 
+function readUdcState(gadget) {
+    return L.resolveDefault(fs.read('/sys/kernel/config/usb_gadget/' + gadget + '/UDC'), '')
+        .then(function(udc) {
+            udc = (udc || '').trim();
+            if (!udc)
+                return Promise.resolve({ udc: '', state: 'unbound' });
+            return L.resolveDefault(fs.read('/sys/class/udc/' + udc + '/state'), '')
+                .then(function(state) {
+                    return { udc: udc, state: (state || '').trim() || 'unknown' };
+                });
+        })
+        .catch(function() {
+            return { udc: '', state: 'unknown' };
+        });
+}
+
+function formatUdcState(info) {
+    var state = info.state || 'unknown';
+    var color = 'red';
+    var note = '';
+
+    if (state == 'configured') {
+        color = 'green';
+    } else if (state == 'not attached' || state == 'suspended') {
+        color = 'orange';
+        note = ' (' + _('waiting for USB host') + ')';
+    } else if (state == 'unbound') {
+        note = ' (' + _('gadget not bound') + ')';
+    } else {
+        note = ' (' + _('auto-recovering') + ')';
+    }
+
+    return E('span', { 'style': 'color: ' + color },
+        '● ' + (info.udc ? info.udc + ': ' : '') + state + note);
+}
+
 return view.extend({
     load: function() {
-        return Promise.all([
-            uci.load('usbgadget'),
-            L.resolveDefault(fs.list('/sys/class/udc'), []),
-            network.getDevices()
-        ]);
+        return uci.load('usbgadget').then(function() {
+            var gadget = uci.get('usbgadget', 'usb', 'gadget_name') || 'g1';
+            return Promise.all([
+                L.resolveDefault(fs.list('/sys/class/udc'), []),
+                network.getDevices(),
+                readUdcState(gadget)
+            ]).then(function(data) {
+                return [ gadget, data[0], data[1], data[2] ];
+            });
+        });
     },
 
     render: function(data) {
+        var gadget_name = data[0];
         var udc_devices = data[1];
         var net_devices = data[2];
-        
+        var udcInfo = data[3];
         var enabled = uci.get('usbgadget', 'usb', 'enabled');
-        var gadget_name = uci.get('usbgadget', 'usb', 'gadget_name') || 'g1';
         var manufacturer = uci.get('usbgadget', 'usb', 'manufacturer') || 'OpenWrt';
         
         // Obtener funciones habilitadas
@@ -83,6 +124,11 @@ return view.extend({
             ]));
         }
 
+        tableRows.push(E('tr', { 'class': 'tr' }, [
+            E('td', { 'class': 'td left' }, E('strong', {}, _('UDC State'))),
+            E('td', { 'class': 'td left', 'id': 'udc_state_value' }, formatUdcState(udcInfo))
+        ]));
+
         // Añadir interfaces de red USB con puntitos
         if (usb_interface_elements.length > 0) {
             tableRows.push(E('tr', { 'class': 'tr' }, [
@@ -140,7 +186,8 @@ return view.extend({
         poll.add(function() {
             return Promise.all([
                 uci.load('usbgadget'),
-                network.getDevices()
+                network.getDevices(),
+                readUdcState(gadget_name)
             ]).then(function(pollData) {
                 var newEnabled = uci.get('usbgadget', 'usb', 'enabled');
                 var statusEl = document.getElementById('status_value');
@@ -151,6 +198,12 @@ return view.extend({
                             E('span', { 'style': 'color:green' }, '● ' + _('Active (Device Mode)')) :
                             E('span', { 'style': 'color:red' }, '● ' + _('Disabled (Host Mode)'))
                     );
+                }
+
+                var udcStateEl = document.getElementById('udc_state_value');
+                if (udcStateEl) {
+                    udcStateEl.innerHTML = '';
+                    udcStateEl.appendChild(formatUdcState(pollData[2]));
                 }
 
                 // Actualizar interfaces USB con puntitos
