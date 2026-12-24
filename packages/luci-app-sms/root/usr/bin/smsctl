@@ -860,6 +860,18 @@ cmd_sync() {
 		pdu=$(kv_clean "$(kv_get "$kv" sms.properties.pdu-type)")
 		state=$(kv_clean "$(kv_get "$kv" sms.properties.state)")
 		delivery_state=$(kv_clean "$(kv_get "$kv" sms.properties.delivery-state)")
+
+		# ModemManager announces an SMS on D-Bus while it is still being
+		# downloaded (state receiving) or sent (state sending).  Its text is
+		# empty at that point; importing and deleting it here would lose the
+		# message.  Leave non-final messages in the modem and pick them up on
+		# the next sync once their state is final.
+		case "$state" in
+			receiving|sending|unknown|"")
+				continue
+				;;
+		esac
+
 		number=$(kv_clean "$(kv_get "$kv" sms.content.number)")
 		text=$(kv_get "$kv" sms.content.text)
 		[ "$text" = "--" ] && text=""
