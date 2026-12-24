@@ -6,7 +6,7 @@ LUCI_DESCRIPTION:=Mailbox-style interface for cellular modem messaging via Modem
 LUCI_PKGARCH:=all
 LUCI_DEPENDS:=+modemmanager +luci-proto-modemmanager +dbus-utils
 PKG_VERSION:=1.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 define Package/luci-app-sms/conffiles
 /etc/config/sms
