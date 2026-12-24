@@ -1,0 +1,1138 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# smsctl - SMS archive, sending, USSD and forwarding helper for luci-app-sms.
+#
+# All commands print one JSON object on stdout (except "export", which prints
+# the raw JSONL archive, and "listen", which is a long-running event listener).
+
+. /usr/share/libubox/jshn.sh
+
+ARCHIVE_DIR=/srv/sms
+SIM_DIR=/srv/sms/sim
+
+ARCHIVE_FILE="$ARCHIVE_DIR/card.jsonl"
+USSD_FILE="$ARCHIVE_DIR/ussd.jsonl"
+USSD_CODE_FILE="$ARCHIVE_DIR/ussd-code"
+USSD_LAST_FILE="$ARCHIVE_DIR/ussd-last"
+LOCK_FILE="$ARCHIVE_DIR/.lock"
+TAB=$(printf '\t')
+
+WORK_DIR=""
+cleanup() {
+	[ -n "$WORK_DIR" ] && rm -rf "$WORK_DIR"
+}
+trap cleanup EXIT INT TERM
+
+ensure_dirs() {
+	mkdir -p "$ARCHIVE_DIR" "$SIM_DIR" 2>/dev/null || true
+}
+
+work_init() {
+	[ -n "$WORK_DIR" ] && return 0
+	WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/smsctl.XXXXXX" 2>/dev/null) || {
+		WORK_DIR="${TMPDIR:-/tmp}/smsctl.$$"
+		mkdir -p "$WORK_DIR" 2>/dev/null || true
+	}
+}
+
+acquire_lock() {
+	ensure_dirs
+	command -v flock >/dev/null 2>&1 || return 0
+	exec 9>"$LOCK_FILE" 2>/dev/null || return 0
+	flock -x 9 2>/dev/null || true
+}
+
+log_msg() {
+	logger -t smsctl "$*" 2>/dev/null || true
+}
+
+now_ts() {
+	date +%Y-%m-%dT%H:%M:%S%z 2>/dev/null || date +%Y-%m-%dT%H:%M:%S
+}
+
+jstr() {
+	local s
+	s=$(printf '%s' "$1" | awk '
+		BEGIN { ORS = "" }
+		{
+			gsub(/\\/, "\\\\")
+			gsub(/"/, "\\\"")
+			gsub(/\t/, "\\t")
+			gsub(/\r/, "\\r")
+			if (NR > 1) printf "\\n"
+			printf "%s", $0
+		}')
+	printf '"%s"' "$s"
+}
+
+emit_error() {
+	printf '{"ok": 0, "error": %s}\n' "$(jstr "$1")"
+}
+
+emit_ok() {
+	printf '{"ok": 1}\n'
+}
+
+modem_path() {
+	mmcli -L 2>/dev/null |
+		sed -n 's#.*\(/org/freedesktop/ModemManager1/Modem/[0-9][0-9]*\).*#\1#p' |
+		head -n 1
+}
+
+kv_get() {
+	printf '%s\n' "$1" | awk -v k="$2" '
+		index($0, k) == 1 {
+			tail = substr($0, length(k) + 1)
+			if (tail ~ /^[ \t]*:/) {
+				sub(/^[ \t]*:[ \t]*/, "", tail)
+				print tail
+				exit
+			}
+		}'
+}
+
+kv_clean() {
+	if [ "$1" = "--" ]; then
+		printf ''
+	else
+		printf '%s' "$1"
+	fi
+}
+
+# Populate MODEM_* and SIM_* globals from the first modem reported by MM.
+modem_info() {
+	MODEM_PATH="$(modem_path)"
+	[ -n "$MODEM_PATH" ] || return 1
+	MODEM_KV="$(mmcli -m "$MODEM_PATH" -K 2>/dev/null)"
+	[ -n "$MODEM_KV" ] || return 1
+
+	MODEM_STATE="$(kv_clean "$(kv_get "$MODEM_KV" modem.generic.state)")"
+	MODEM_OPERATOR="$(kv_clean "$(kv_get "$MODEM_KV" modem.3gpp.operator-name)")"
+	MODEM_SIM_PATH="$(kv_clean "$(kv_get "$MODEM_KV" modem.generic.sim)")"
+	MODEM_OWN_NUMBERS="$(kv_clean "$(kv_get "$MODEM_KV" modem.generic.own-numbers)")"
+	MODEM_APN="$(uci -q get network.modem.apn 2>/dev/null)"
+
+	if [ -n "$MODEM_SIM_PATH" ]; then
+		SIM_KV="$(mmcli -i "$MODEM_SIM_PATH" -K 2>/dev/null)"
+	else
+		SIM_KV="$(mmcli -i any -K 2>/dev/null)"
+	fi
+
+	SIM_ICCID="$(kv_clean "$(kv_get "$SIM_KV" sim.properties.iccid)")"
+	SIM_IMSI="$(kv_clean "$(kv_get "$SIM_KV" sim.properties.imsi)")"
+	SIM_OPERATOR="$(kv_clean "$(kv_get "$SIM_KV" sim.properties.operator-name)")"
+	SIM_OWN_NUMBER="$(kv_clean "$(kv_get "$SIM_KV" sim.properties.own-number)")"
+
+	[ -n "$MODEM_OPERATOR" ] || MODEM_OPERATOR="$SIM_OPERATOR"
+	return 0
+}
+
+ussd_status_vars() {
+	local st
+	st="$(mmcli -m "$MODEM_PATH" --3gpp-ussd-status -K 2>/dev/null)"
+	USSD_STATE="$(kv_clean "$(kv_get "$st" modem.3gpp.ussd.status)")"
+	[ -n "$USSD_STATE" ] || USSD_STATE="idle"
+	USSD_REPLY="$(kv_clean "$(kv_get "$st" modem.3gpp.ussd.network-request)")"
+	[ -n "$USSD_REPLY" ] || USSD_REPLY="$(kv_clean "$(kv_get "$st" modem.3gpp.ussd.network-notification)")"
+}
+
+# --- SIM metadata -----------------------------------------------------------
+
+sim_meta_get() {
+	local iccid="$1" key="$2" f="$SIM_DIR/$1.meta" line
+	[ -n "$iccid" ] && [ -f "$f" ] || return 0
+	while IFS= read -r line; do
+		case "$line" in
+			"$key="*) printf '%s' "${line#*=}"; return 0 ;;
+		esac
+	done < "$f"
+}
+
+sim_meta_set() {
+	local iccid="$1" label="$2" number="$3" apn="$4" f="$SIM_DIR/$1.meta"
+	[ -n "$iccid" ] || return 1
+	mkdir -p "$SIM_DIR" 2>/dev/null || true
+	{
+		printf 'label=%s\n' "$label"
+		printf 'number=%s\n' "$number"
+		printf 'apn=%s\n' "$apn"
+	} > "$f"
+}
+
+# --- archive record helpers -------------------------------------------------
+
+rec_load() {
+	json_load "$1" 2>/dev/null || return 1
+	r_id=; r_dir=; r_folder=; r_peer=; r_text=; r_ts=; r_state=
+	r_delivered=; r_operator=; r_iccid=; r_imsi=; r_smsc=; r_error=
+	r_read=; r_dr=
+	json_get_var r_id id 2>/dev/null || :
+	json_get_var r_dir dir 2>/dev/null || :
+	json_get_var r_folder folder 2>/dev/null || :
+	json_get_var r_peer peer 2>/dev/null || :
+	json_get_var r_text text 2>/dev/null || :
+	json_get_var r_ts ts 2>/dev/null || :
+	json_get_var r_state state 2>/dev/null || :
+	json_get_var r_delivered delivered 2>/dev/null || :
+	json_get_var r_operator operator 2>/dev/null || :
+	json_get_var r_iccid iccid 2>/dev/null || :
+	json_get_var r_imsi imsi 2>/dev/null || :
+	json_get_var r_smsc smsc 2>/dev/null || :
+	json_get_var r_error error 2>/dev/null || :
+	json_get_var r_read read 2>/dev/null || :
+	json_get_var r_dr dr 2>/dev/null || :
+	return 0
+}
+
+build_record() {
+	json_init
+	json_add_string id "$r_id"
+	json_add_string dir "$r_dir"
+	json_add_string folder "$r_folder"
+	json_add_string peer "$r_peer"
+	json_add_string text "$r_text"
+	json_add_string ts "$r_ts"
+	json_add_string state "$r_state"
+	json_add_string delivered "$r_delivered"
+	json_add_string operator "$r_operator"
+	json_add_string iccid "$r_iccid"
+	json_add_string imsi "$r_imsi"
+	json_add_string smsc "$r_smsc"
+	json_add_string error "$r_error"
+	json_add_string read "$r_read"
+	json_add_string dr "$r_dr"
+	json_dump
+}
+
+msg_json() {
+	json_init
+	json_add_string id "$r_id"
+	json_add_string dir "$r_dir"
+	json_add_string folder "$r_folder"
+	json_add_string peer "$r_peer"
+	json_add_string text "$r_text"
+	json_add_string ts "$r_ts"
+	json_add_string state "$r_state"
+	json_add_string delivered "$r_delivered"
+	json_add_string operator "$r_operator"
+	json_add_string iccid "$r_iccid"
+	json_add_string imsi "$r_imsi"
+	json_add_string smsc "$r_smsc"
+	json_add_string error "$r_error"
+	json_add_string read "$r_read"
+	if [ -n "$1" ]; then
+		json_add_int count "$1"
+	fi
+	json_dump
+}
+
+new_id() {
+	local u
+	u=$(cat /proc/sys/kernel/random/uuid 2>/dev/null)
+	[ -n "$u" ] || u="$(date +%s)-$$-$(awk 'BEGIN{srand(); printf "%06d", rand()*1000000}')"
+	printf '%s' "$u"
+}
+
+# --- counts / mark-read (must work without a modem) -------------------------
+
+count_match() {
+	local n=0
+	if [ -f "$ARCHIVE_FILE" ]; then
+		n=$(grep -cE "$1" "$ARCHIVE_FILE" 2>/dev/null) || n=0
+		[ -n "$n" ] || n=0
+	fi
+	printf '%s' "$n"
+}
+
+cmd_counts() {
+	local inbox sent outbox drafts unread threads=0
+	inbox=$(count_match '"folder"[[:space:]]*:[[:space:]]*"inbox"')
+	sent=$(count_match '"folder"[[:space:]]*:[[:space:]]*"sent"')
+	outbox=$(count_match '"folder"[[:space:]]*:[[:space:]]*"outbox"')
+	drafts=$(count_match '"folder"[[:space:]]*:[[:space:]]*"drafts"')
+
+	unread=0
+	if [ -f "$ARCHIVE_FILE" ]; then
+		unread=$(grep -E '"dir"[[:space:]]*:[[:space:]]*"in"' "$ARCHIVE_FILE" 2>/dev/null |
+			grep -cE '"read"[[:space:]]*:[[:space:]]*"0"' 2>/dev/null) || unread=0
+		[ -n "$unread" ] || unread=0
+		threads=$(sed -n 's/.*"peer"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ARCHIVE_FILE" 2>/dev/null |
+			sort -u | grep -c . 2>/dev/null) || threads=0
+		[ -n "$threads" ] || threads=0
+	fi
+
+	printf '{"ok": 1, "inbox": %s, "sent": %s, "outbox": %s, "drafts": %s, "unread": %s, "threads": %s}\n' \
+		"$inbox" "$sent" "$outbox" "$drafts" "$unread" "$threads"
+}
+
+cmd_mark_read() {
+	local target="${1:-}" tmp countfile changed=0
+	[ -n "$target" ] || { emit_error "missing peer"; return 0; }
+	[ -f "$ARCHIVE_FILE" ] || { printf '{"ok": 1, "changed": 0}\n'; return 0; }
+
+	work_init
+	tmp="$WORK_DIR/archive.new"
+	countfile="$WORK_DIR/changed"
+	awk -v target="$target" -v countfile="$countfile" '
+		function field(line, key,    re, s) {
+			re = "\"" key "\"[[:space:]]*:[[:space:]]*\"[^\"]*\""
+			if (match(line, re)) {
+				s = substr(line, RSTART, RLENGTH)
+				sub("^.*\"[[:space:]]*:[[:space:]]*\"", "", s)
+				sub("\"$", "", s)
+				return s
+			}
+			return ""
+		}
+		{
+			line = $0
+			if (line ~ /"read"[[:space:]]*:[[:space:]]*"0"/) {
+				p = field(line, "peer")
+				if (target == "all" || p == target) {
+					sub(/"read"[[:space:]]*:[[:space:]]*"0"/, "\"read\": \"1\"", line)
+					changed++
+				}
+			}
+			print line
+		}
+		END { print changed + 0 > countfile }
+	' "$ARCHIVE_FILE" > "$tmp" || return 1
+
+	[ -f "$countfile" ] && changed=$(cat "$countfile")
+	mv "$tmp" "$ARCHIVE_FILE"
+	printf '{"ok": 1, "changed": %s}\n' "${changed:-0}"
+}
+
+# --- status / sims / contacts ----------------------------------------------
+
+cmd_status() {
+	local label number apn own
+	ensure_dirs
+	if ! modem_info; then
+		printf '{"ok": 1, "error": "ModemManager does not report a modem.", "state": "unknown"}\n'
+		return 0
+	fi
+
+	ussd_status_vars
+
+	label=$(sim_meta_get "$SIM_ICCID" label)
+	number=$(sim_meta_get "$SIM_ICCID" number)
+	apn=$(sim_meta_get "$SIM_ICCID" apn)
+
+	own="$SIM_OWN_NUMBER"
+	if [ -z "$own" ] && [ -n "$MODEM_OWN_NUMBERS" ]; then
+		own=$(printf '%s' "$MODEM_OWN_NUMBERS" | cut -d, -f1 | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+	fi
+	[ -n "$number" ] || number="$own"
+	[ -n "$label" ] || label="$MODEM_OPERATOR"
+	[ -n "$apn" ] || apn="$MODEM_APN"
+
+	printf '{"ok": 1, "label": %s, "number": %s, "operator": %s, "state": %s, "iccid": %s, "imsi": %s, "apn": %s, "ussd": %s}\n' \
+		"$(jstr "$label")" "$(jstr "$number")" "$(jstr "$MODEM_OPERATOR")" \
+		"$(jstr "$MODEM_STATE")" "$(jstr "$SIM_ICCID")" "$(jstr "$SIM_IMSI")" \
+		"$(jstr "$apn")" "$(jstr "$USSD_STATE")"
+}
+
+archive_iccid_info() {
+	local want="$1" line op="" imsi=""
+	[ -f "$ARCHIVE_FILE" ] || return 0
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		rec_load "$line" || continue
+		[ "$r_iccid" = "$want" ] || continue
+		[ -n "$r_operator" ] && op="$r_operator"
+		[ -n "$r_imsi" ] && imsi="$r_imsi"
+	done < "$ARCHIVE_FILE"
+	printf '%s\t%s' "$op" "$imsi"
+}
+
+cmd_sims() {
+	local tmp iccids f name iccid label number apn op imsi info objs="" first=1
+	ensure_dirs
+	work_init
+	tmp="$WORK_DIR/sims"
+	: > "$tmp"
+
+	if [ -d "$SIM_DIR" ]; then
+		for f in "$SIM_DIR"/*.meta; do
+			[ -f "$f" ] || continue
+			name=${f##*/}
+			iccids="${name%.meta}"
+			[ -n "$iccids" ] && printf '%s\n' "$iccids" >> "$tmp"
+		done
+	fi
+	if [ -f "$ARCHIVE_FILE" ]; then
+		sed -n 's/.*"iccid"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ARCHIVE_FILE" 2>/dev/null >> "$tmp"
+	fi
+	if modem_info; then
+		[ -n "$SIM_ICCID" ] && printf '%s\n' "$SIM_ICCID" >> "$tmp"
+	fi
+	sort -u "$tmp" | grep . > "$tmp.u" 2>/dev/null || : > "$tmp.u"
+
+	while IFS= read -r iccid; do
+		[ -n "$iccid" ] || continue
+		label=$(sim_meta_get "$iccid" label)
+		number=$(sim_meta_get "$iccid" number)
+		apn=$(sim_meta_get "$iccid" apn)
+		info=$(archive_iccid_info "$iccid")
+		op=${info%%"$TAB"*}
+		imsi=${info#*"$TAB"}
+		if [ -n "$SIM_ICCID" ] && [ "$iccid" = "$SIM_ICCID" ]; then
+			[ -n "$MODEM_OPERATOR" ] && op="$MODEM_OPERATOR"
+			[ -n "$SIM_IMSI" ] && imsi="$SIM_IMSI"
+		fi
+		[ -n "$label" ] || label="$op"
+		[ -n "$apn" ] || apn="$MODEM_APN"
+		obj=$(printf '{"iccid": %s, "label": %s, "number": %s, "operator": %s, "apn": %s}' \
+			"$(jstr "$iccid")" "$(jstr "$label")" "$(jstr "$number")" \
+			"$(jstr "$op")" "$(jstr "$apn")")
+		if [ "$first" = 1 ]; then
+			objs="$obj"; first=0
+		else
+			objs="$objs, $obj"
+		fi
+	done < "$tmp.u"
+
+	printf '{"ok": 1, "mailboxes": [%s]}\n' "$objs"
+}
+
+cmd_contacts() {
+	local f="$ARCHIVE_DIR/contacts.tsv" line num name objs="" first=1
+	if [ -f "$f" ]; then
+		while IFS="$TAB" read -r num name; do
+			[ -n "$num" ] || continue
+			obj=$(printf '{"number": %s, "name": %s}' "$(jstr "$num")" "$(jstr "$name")")
+			if [ "$first" = 1 ]; then objs="$obj"; first=0; else objs="$objs, $obj"; fi
+		done < "$f"
+	fi
+	printf '{"ok": 1, "contacts": [%s]}\n' "$objs"
+}
+
+# --- archive listing --------------------------------------------------------
+
+cmd_archive() {
+	local folder="${1:-all}" limit="${2:-200}" query="${3:-}" tmp objs="" first=1
+	local line ts_val obj n=0
+	ensure_dirs
+	work_init
+	tmp="$WORK_DIR/archive"
+
+	case "$limit" in
+		''|*[!0-9]*) limit=200 ;;
+	esac
+	folder=$(printf '%s' "$folder" | tr -cd 'a-z')
+	[ -n "$folder" ] || folder="all"
+
+	if [ -f "$ARCHIVE_FILE" ]; then
+		if [ "$folder" = "all" ]; then
+			cp "$ARCHIVE_FILE" "$tmp.filtered" 2>/dev/null || : > "$tmp.filtered"
+		else
+			grep -E "\"folder\"[[:space:]]*:[[:space:]]*\"$folder\"" "$ARCHIVE_FILE" 2>/dev/null > "$tmp.filtered" || : > "$tmp.filtered"
+		fi
+		if [ -n "$query" ]; then
+			grep -Fi -e "$query" "$tmp.filtered" 2>/dev/null > "$tmp.q" || : > "$tmp.q"
+			mv "$tmp.q" "$tmp.filtered"
+		fi
+	else
+		: > "$tmp.filtered"
+	fi
+
+	: > "$tmp.sorted"
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		ts_val=$(printf '%s\n' "$line" | sed -n 's/.*"ts"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+		[ -n "$ts_val" ] || ts_val=0
+		printf '%s\t%s\n' "$ts_val" "$line" >> "$tmp.sorted"
+	done < "$tmp.filtered"
+
+	sort -r "$tmp.sorted" 2>/dev/null | cut -f2- | head -n "$limit" > "$tmp.final"
+
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		rec_load "$line" || continue
+		obj=$(msg_json)
+		if [ "$first" = 1 ]; then objs="$obj"; first=0; else objs="$objs, $obj"; fi
+		n=$((n + 1))
+	done < "$tmp.final"
+
+	printf '{"ok": 1, "messages": [%s]}\n' "$objs"
+}
+
+cmd_threads() {
+	local tmp line peer count latest obj objs="" first=1
+	ensure_dirs
+	work_init
+	tmp="$WORK_DIR/threads"
+	: > "$tmp.all"
+	[ -f "$ARCHIVE_FILE" ] || { printf '{"ok": 1, "threads": []}\n'; return 0; }
+
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		rec_load "$line" || continue
+		[ -n "$r_peer" ] || continue
+		printf '%s\t%s\t%s\n' "$r_peer" "${r_ts:-0}" "$line" >> "$tmp.all"
+	done < "$ARCHIVE_FILE"
+
+	cut -f1 "$tmp.all" | sort -u > "$tmp.peers"
+	while IFS= read -r peer; do
+		[ -n "$peer" ] || continue
+		count=$(awk -F "$TAB" -v p="$peer" '$1 == p { n++ } END { print n + 0 }' "$tmp.all")
+		latest=$(awk -F "$TAB" -v p="$peer" '$1 == p { print $2 "\t" $0 }' "$tmp.all" |
+			sort -r | head -n 1 | cut -f3-)
+		[ -n "$latest" ] || continue
+		rec_load "$latest" || continue
+		obj=$(msg_json "$count")
+		if [ "$first" = 1 ]; then objs="$obj"; first=0; else objs="$objs, $obj"; fi
+	done < "$tmp.peers"
+
+	printf '{"ok": 1, "threads": [%s]}\n' "$objs"
+}
+
+cmd_thread() {
+	local peer="${1:-}" tmp line ts_val obj objs="" first=1
+	[ -n "$peer" ] || { emit_error "missing peer"; return 0; }
+	ensure_dirs
+	work_init
+	tmp="$WORK_DIR/thread"
+	: > "$tmp.sorted"
+	if [ -f "$ARCHIVE_FILE" ]; then
+		while IFS= read -r line; do
+			[ -n "$line" ] || continue
+			rec_load "$line" || continue
+			[ "$r_peer" = "$peer" ] || continue
+			ts_val="${r_ts:-0}"
+			printf '%s\t%s\n' "$ts_val" "$line" >> "$tmp.sorted"
+		done < "$ARCHIVE_FILE"
+	fi
+	sort -r "$tmp.sorted" 2>/dev/null | cut -f2- > "$tmp.final"
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		rec_load "$line" || continue
+		obj=$(msg_json)
+		if [ "$first" = 1 ]; then objs="$obj"; first=0; else objs="$objs, $obj"; fi
+	done < "$tmp.final"
+	printf '{"ok": 1, "messages": [%s]}\n' "$objs"
+}
+
+cmd_archive_delete() {
+	local target="${1:-}" tmp line deleted=0
+	[ -n "$target" ] || { emit_error "missing id"; return 0; }
+	ensure_dirs
+	if [ "$target" = "all" ]; then
+		rm -f "$ARCHIVE_FILE"
+		printf '{"ok": 1, "deleted": 1}\n'
+		return 0
+	fi
+	[ -f "$ARCHIVE_FILE" ] || { printf '{"ok": 1, "deleted": 0}\n'; return 0; }
+	work_init
+	tmp="$WORK_DIR/archive.del"
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		if rec_load "$line" && [ "$r_id" = "$target" ]; then
+			deleted=$((deleted + 1))
+			continue
+		fi
+		printf '%s\n' "$line"
+	done < "$ARCHIVE_FILE" > "$tmp"
+	mv "$tmp" "$ARCHIVE_FILE"
+	printf '{"ok": 1, "deleted": %s}\n' "$deleted"
+}
+
+cmd_export() {
+	[ -f "$ARCHIVE_FILE" ] && cat "$ARCHIVE_FILE"
+	return 0
+}
+
+# --- sending / queue --------------------------------------------------------
+
+mm_send() {
+	local number="$1" text="$2" dr="$3" tf props out path kv
+	SEND_ERR=""; SEND_TS=""; SEND_SMSC=""; SEND_STATE=""; SEND_PATH=""
+
+	modem_info || { SEND_ERR="ModemManager does not report a modem."; return 1; }
+	work_init
+	tf="$WORK_DIR/sms-body.txt"
+	printf '%s' "$text" > "$tf"
+
+	props="number='$number'"
+	if [ "$dr" = "1" ] || [ "$dr" = "yes" ]; then
+		props="$props,delivery-report-request=yes"
+	fi
+
+	out=$(mmcli -m "$MODEM_PATH" --messaging-create-sms="$props" \
+		--messaging-create-sms-with-text="$tf" 2>&1) || {
+		SEND_ERR="$out"
+		return 1
+	}
+	path=$(printf '%s\n' "$out" |
+		sed -n 's#.*\(/org/freedesktop/ModemManager1/SMS/[0-9][0-9]*\).*#\1#p' | head -n 1)
+	[ -n "$path" ] || { SEND_ERR="$out"; return 1; }
+
+	out=$(mmcli -s "$path" --send 2>&1) || {
+		SEND_ERR="$out"
+		mmcli -m "$MODEM_PATH" --messaging-delete-sms="$path" >/dev/null 2>&1 || true
+		return 1
+	}
+
+	kv=$(mmcli -s "$path" -K 2>/dev/null)
+	SEND_SMSC=$(kv_clean "$(kv_get "$kv" sms.properties.smsc)")
+	SEND_TS=$(kv_clean "$(kv_get "$kv" sms.properties.timestamp)")
+	[ -n "$SEND_TS" ] || SEND_TS=$(now_ts)
+	SEND_STATE="sent"
+	SEND_PATH="$path"
+
+	mmcli -m "$MODEM_PATH" --messaging-delete-sms="$path" >/dev/null 2>&1 || true
+	return 0
+}
+
+cmd_send() {
+	local dr=0 number text
+	if [ "$1" = "-r" ]; then
+		dr=1
+		shift
+	fi
+	number="${1:-}"
+	text="${2:-}"
+	[ -n "$number" ] || { emit_error "missing recipient"; return 0; }
+	[ -n "$text" ] || { emit_error "empty message"; return 0; }
+
+	if mm_send "$number" "$text" "$dr"; then
+		r_id=$(new_id)
+		r_dir=out
+		r_folder=sent
+		r_peer="$number"
+		r_text="$text"
+		r_ts="${SEND_TS:-$(now_ts)}"
+		r_state="sent"
+		r_delivered=""
+		r_operator="$MODEM_OPERATOR"
+		r_iccid="$SIM_ICCID"
+		r_imsi="$SIM_IMSI"
+		r_smsc="$SEND_SMSC"
+		r_error=""
+		r_read=1
+		r_dr="$dr"
+		ensure_dirs
+		build_record >> "$ARCHIVE_FILE"
+		printf '{"ok": 1, "id": %s}\n' "$(jstr "$r_id")"
+	else
+		r_id=$(new_id)
+		r_dir=out
+		r_folder=outbox
+		r_peer="$number"
+		r_text="$text"
+		r_ts=$(now_ts)
+		r_state="failed"
+		r_delivered=""
+		r_operator="$MODEM_OPERATOR"
+		r_iccid="$SIM_ICCID"
+		r_imsi="$SIM_IMSI"
+		r_smsc=""
+		r_error="$SEND_ERR"
+		r_read=1
+		r_dr="$dr"
+		ensure_dirs
+		build_record >> "$ARCHIVE_FILE"
+		emit_error "$SEND_ERR"
+	fi
+}
+
+cmd_draft() {
+	local number="${1:-}" text="${2:-}"
+	[ -n "$number" ] || { emit_error "missing recipient"; return 0; }
+	[ -n "$text" ] || { emit_error "empty message"; return 0; }
+	modem_info >/dev/null 2>&1 || true
+	r_id=$(new_id)
+	r_dir=out
+	r_folder=drafts
+	r_peer="$number"
+	r_text="$text"
+	r_ts=$(now_ts)
+	r_state="draft"
+	r_delivered=""
+	r_operator="$MODEM_OPERATOR"
+	r_iccid="$SIM_ICCID"
+	r_imsi="$SIM_IMSI"
+	r_smsc=""
+	r_error=""
+	r_read=1
+	r_dr=0
+	ensure_dirs
+	build_record >> "$ARCHIVE_FILE"
+	printf '{"ok": 1, "id": %s}\n' "$(jstr "$r_id")"
+}
+
+cmd_queue_flush() {
+	local tmp line sent=0 pending=0
+	ensure_dirs
+	[ -f "$ARCHIVE_FILE" ] || { printf '{"ok": 1, "sent": 0, "pending": 0}\n'; return 0; }
+	if ! grep -qE '"folder"[[:space:]]*:[[:space:]]*"outbox"' "$ARCHIVE_FILE" 2>/dev/null; then
+		printf '{"ok": 1, "sent": 0, "pending": 0}\n'
+		return 0
+	fi
+
+	work_init
+	tmp="$WORK_DIR/archive.flush"
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		if ! rec_load "$line"; then
+			printf '%s\n' "$line"
+			continue
+		fi
+		if [ "$r_folder" != "outbox" ]; then
+			printf '%s\n' "$line"
+			continue
+		fi
+		if mm_send "$r_peer" "$r_text" "$r_dr"; then
+			r_folder=sent
+			r_state=sent
+			r_ts="${SEND_TS:-$r_ts}"
+			r_smsc="$SEND_SMSC"
+			r_error=""
+			[ -n "$r_operator" ] || r_operator="$MODEM_OPERATOR"
+			[ -n "$r_iccid" ] || r_iccid="$SIM_ICCID"
+			[ -n "$r_imsi" ] || r_imsi="$SIM_IMSI"
+			sent=$((sent + 1))
+		else
+			r_state=failed
+			r_error="$SEND_ERR"
+			pending=$((pending + 1))
+		fi
+		build_record
+	done < "$ARCHIVE_FILE" > "$tmp"
+	mv "$tmp" "$ARCHIVE_FILE"
+	printf '{"ok": 1, "sent": %s, "pending": %s}\n' "$sent" "$pending"
+}
+
+# --- forwarding -------------------------------------------------------------
+
+urlencode() {
+	printf '%s' "$1" | awk '
+		BEGIN { ORS = "" }
+		{
+			s = $0
+			gsub(/%/, "%25", s)
+			gsub(/ /, "%20", s)
+			gsub(/&/, "%26", s)
+			gsub(/=/, "%3D", s)
+			gsub(/\?/, "%3F", s)
+			gsub(/#/, "%23", s)
+			gsub(/\+/, "%2B", s)
+			gsub(/\r/, "%0D", s)
+			if (NR > 1) printf "%%0A"
+			printf "%s", s
+		}'
+}
+
+http_post_json() {
+	local url="$1" payload="$2"
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsS --max-time 10 -X POST -H 'Content-Type: application/json' \
+			--data-binary "$payload" "$url" >/dev/null 2>&1
+	elif command -v uclient-fetch >/dev/null 2>&1; then
+		uclient-fetch -q -O /dev/null --post-data="$payload" \
+			--header='Content-Type: application/json' "$url" >/dev/null 2>&1
+	elif command -v wget >/dev/null 2>&1; then
+		wget -q -O /dev/null --header='Content-Type: application/json' \
+			--post-data="$payload" "$url" >/dev/null 2>&1
+	else
+		return 1
+	fi
+}
+
+http_post_telegram() {
+	local token="$1" chat="$2" msg="$3"
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsS --max-time 10 -X POST \
+			"https://api.telegram.org/bot$token/sendMessage" \
+			--data-urlencode "chat_id=$chat" \
+			--data-urlencode "text=$msg" >/dev/null 2>&1
+	else
+		local data
+		data="chat_id=$(urlencode "$chat")&text=$(urlencode "$msg")"
+		if command -v uclient-fetch >/dev/null 2>&1; then
+			uclient-fetch -q -O /dev/null --post-data="$data" \
+				"https://api.telegram.org/bot$token/sendMessage" >/dev/null 2>&1
+		elif command -v wget >/dev/null 2>&1; then
+			wget -q -O /dev/null --post-data="$data" \
+				"https://api.telegram.org/bot$token/sendMessage" >/dev/null 2>&1
+		else
+			return 1
+		fi
+	fi
+}
+
+forward_message() {
+	local peer="$1" text="$2" ts="$3" operator="$4"
+	local tg token chat wh url msg payload accepted=0
+
+	tg=$(uci -q get sms.settings.forward_telegram 2>/dev/null)
+	token=$(uci -q get sms.settings.telegram_token 2>/dev/null)
+	chat=$(uci -q get sms.settings.telegram_chat 2>/dev/null)
+	wh=$(uci -q get sms.settings.forward_webhook 2>/dev/null)
+	url=$(uci -q get sms.settings.webhook_url 2>/dev/null)
+
+	msg="SMS from $peer"
+	[ -n "$ts" ] && msg="$msg ($ts)"
+	[ -n "$operator" ] && msg="$msg [$operator]"
+	msg="$msg:
+$text"
+
+	if [ "$tg" = "1" ] && [ -n "$token" ] && [ -n "$chat" ]; then
+		if http_post_telegram "$token" "$chat" "$msg"; then
+			accepted=1
+		else
+			log_msg "telegram forwarding failed"
+		fi
+	fi
+
+	if [ "$wh" = "1" ] && [ -n "$url" ]; then
+		payload=$(printf '{"peer": %s, "text": %s, "ts": %s, "operator": %s}' \
+			"$(jstr "$peer")" "$(jstr "$text")" "$(jstr "$ts")" "$(jstr "$operator")")
+		if http_post_json "$url" "$payload"; then
+			accepted=1
+		else
+			log_msg "webhook forwarding failed"
+		fi
+	fi
+
+	[ "$accepted" = 1 ]
+}
+
+cmd_forward_test() {
+	if forward_message "+620000000000" "smsctl forwarding test" "$(now_ts)" "test"; then
+		emit_ok
+	else
+		emit_error "No target accepted the message."
+	fi
+}
+
+# --- sync -------------------------------------------------------------------
+
+mark_delivered() {
+	local peer="$1" ts="$2" line n=0 target=0 tmp
+	[ -f "$ARCHIVE_FILE" ] || return 0
+	while IFS= read -r line; do
+		n=$((n + 1))
+		rec_load "$line" || continue
+		[ "$r_dir" = "out" ] || continue
+		[ "$r_peer" = "$peer" ] || continue
+		[ "$r_folder" = "sent" ] || continue
+		[ -z "$r_delivered" ] || continue
+		target=$n
+	done < "$ARCHIVE_FILE"
+	[ "$target" -gt 0 ] || return 0
+
+	work_init
+	tmp="$WORK_DIR/archive.delivered"
+	n=0
+	while IFS= read -r line; do
+		n=$((n + 1))
+		if [ "$n" = "$target" ] && rec_load "$line"; then
+			r_delivered="${ts:-$(now_ts)}"
+			r_state="delivered"
+			build_record
+		else
+			printf '%s\n' "$line"
+		fi
+	done < "$ARCHIVE_FILE" > "$tmp"
+	mv "$tmp" "$ARCHIVE_FILE"
+}
+
+cmd_sync() {
+	local list paths path kv pdu state delivery_state number text timestamp smsc storage
+	local dir folder ts id hash exists imported=0
+	ensure_dirs
+	if ! modem_info; then
+		emit_error "ModemManager does not report a modem."
+		return 0
+	fi
+
+	list=$(mmcli -m "$MODEM_PATH" --messaging-list-sms 2>/dev/null)
+	paths=$(printf '%s\n' "$list" | grep -oE '/org/freedesktop/ModemManager1/SMS/[0-9]+' 2>/dev/null || true)
+	[ -n "$paths" ] || { printf '{"ok": 1, "imported": 0}\n'; return 0; }
+
+	for path in $paths; do
+		kv=$(mmcli -s "$path" -K 2>/dev/null)
+		[ -n "$kv" ] || continue
+
+		pdu=$(kv_clean "$(kv_get "$kv" sms.properties.pdu-type)")
+		state=$(kv_clean "$(kv_get "$kv" sms.properties.state)")
+		delivery_state=$(kv_clean "$(kv_get "$kv" sms.properties.delivery-state)")
+		number=$(kv_clean "$(kv_get "$kv" sms.content.number)")
+		text=$(kv_get "$kv" sms.content.text)
+		[ "$text" = "--" ] && text=""
+		timestamp=$(kv_clean "$(kv_get "$kv" sms.properties.timestamp)")
+		smsc=$(kv_clean "$(kv_get "$kv" sms.properties.smsc)")
+		storage=$(kv_clean "$(kv_get "$kv" sms.properties.storage)")
+
+		case "$pdu" in
+			*report*)
+				[ -n "$number" ] && mark_delivered "$number" "$timestamp"
+				mmcli -m "$MODEM_PATH" --messaging-delete-sms="$path" >/dev/null 2>&1 || true
+				continue
+				;;
+		esac
+
+		case "$pdu" in
+			submit*) dir=out; folder=sent ;;
+			deliver*) dir=in; folder=inbox ;;
+			*)
+				if [ "$state" = "received" ]; then
+					dir=in; folder=inbox
+				else
+					dir=out; folder=sent
+				fi
+				;;
+		esac
+
+		ts="${timestamp:-$(now_ts)}"
+		hash=$(printf '%s|%s|%s|%s|%s' "$SIM_ICCID" "$dir" "$number" "$ts" "$text" |
+			md5sum 2>/dev/null | awk '{print $1}')
+		[ -n "$hash" ] || hash=$(printf '%s|%s|%s|%s|%s' "$SIM_ICCID" "$dir" "$number" "$ts" "$text" |
+			cksum | awk '{print $1}')
+		id="m-$hash"
+
+		exists=0
+		if [ -f "$ARCHIVE_FILE" ] && grep -Eq "\"id\"[[:space:]]*:[[:space:]]*\"$id\"" "$ARCHIVE_FILE" 2>/dev/null; then
+			exists=1
+		fi
+
+		if [ "$exists" = 0 ]; then
+			r_id="$id"
+			r_dir="$dir"
+			r_folder="$folder"
+			r_peer="$number"
+			r_text="$text"
+			r_ts="$ts"
+			r_state="${state:-received}"
+			r_delivered=""
+			r_operator="$MODEM_OPERATOR"
+			r_iccid="$SIM_ICCID"
+			r_imsi="$SIM_IMSI"
+			r_smsc="$smsc"
+			r_error=""
+			if [ "$dir" = "in" ]; then
+				r_read=0
+			else
+				r_read=1
+			fi
+			r_dr=""
+			build_record >> "$ARCHIVE_FILE"
+			imported=$((imported + 1))
+			if [ "$dir" = "in" ]; then
+				forward_message "$number" "$text" "$ts" "$MODEM_OPERATOR" >/dev/null 2>&1 || true
+			fi
+		fi
+
+		mmcli -m "$MODEM_PATH" --messaging-delete-sms="$path" >/dev/null 2>&1 || true
+	done
+
+	printf '{"ok": 1, "imported": %s}\n' "$imported"
+}
+
+# --- USSD -------------------------------------------------------------------
+
+append_ussd_log() {
+	local code="$1" reply="$2" state="$3" ts
+	ts=$(now_ts)
+	ensure_dirs
+	json_init
+	json_add_string ts "$ts"
+	json_add_string code "$code"
+	json_add_string reply "$reply"
+	json_add_string state "$state"
+	json_dump >> "$USSD_FILE"
+}
+
+ussd_run() {
+	local action="$1" arg="$2" out reply st
+	USSD_ERR=""; USSD_STATE=""; USSD_REPLY=""
+	modem_info || { USSD_ERR="ModemManager does not report a modem."; return 1; }
+
+	case "$action" in
+		initiate)
+			out=$(mmcli -m "$MODEM_PATH" --3gpp-ussd-initiate="$arg" 2>&1) || {
+				USSD_ERR="$out"
+				return 1
+			}
+			;;
+		respond)
+			out=$(mmcli -m "$MODEM_PATH" --3gpp-ussd-respond="$arg" 2>&1) || {
+				USSD_ERR="$out"
+				return 1
+			}
+			;;
+		cancel)
+			out=$(mmcli -m "$MODEM_PATH" --3gpp-ussd-cancel 2>&1) || {
+				USSD_ERR="$out"
+				return 1
+			}
+			;;
+	esac
+
+	reply=$(printf '%s\n' "$out" | sed -n "s/.*new reply from network: '\(.*\)'.*/\1/p" | head -n 1)
+	st=$(mmcli -m "$MODEM_PATH" --3gpp-ussd-status -K 2>/dev/null)
+	USSD_STATE=$(kv_clean "$(kv_get "$st" modem.3gpp.ussd.status)")
+	[ -n "$USSD_STATE" ] || USSD_STATE="idle"
+	if [ -z "$reply" ]; then
+		reply=$(kv_clean "$(kv_get "$st" modem.3gpp.ussd.network-request)")
+		[ -n "$reply" ] || reply=$(kv_clean "$(kv_get "$st" modem.3gpp.ussd.network-notification)")
+	fi
+	USSD_REPLY="$reply"
+	return 0
+}
+
+cmd_ussd() {
+	local code="${1:-}"
+	[ -n "$code" ] || { emit_error "missing USSD code"; return 0; }
+	if ussd_run initiate "$code"; then
+		ensure_dirs
+		printf '%s' "$code" > "$USSD_CODE_FILE"
+		append_ussd_log "$code" "$USSD_REPLY" "$USSD_STATE"
+		printf '{"ok": 1, "state": %s, "reply": %s}\n' \
+			"$(jstr "$USSD_STATE")" "$(jstr "$USSD_REPLY")"
+	else
+		emit_error "$USSD_ERR"
+	fi
+}
+
+cmd_ussd_respond() {
+	local answer="${1:-}" code=""
+	[ -n "$answer" ] || { emit_error "missing USSD response"; return 0; }
+	[ -f "$USSD_CODE_FILE" ] && code=$(cat "$USSD_CODE_FILE" 2>/dev/null)
+	if ussd_run respond "$answer"; then
+		append_ussd_log "$code" "$USSD_REPLY" "$USSD_STATE"
+		printf '{"ok": 1, "state": %s, "reply": %s}\n' \
+			"$(jstr "$USSD_STATE")" "$(jstr "$USSD_REPLY")"
+	else
+		emit_error "$USSD_ERR"
+	fi
+}
+
+cmd_ussd_cancel() {
+	if ussd_run cancel; then
+		rm -f "$USSD_CODE_FILE" 2>/dev/null || true
+		printf '{"ok": 1, "state": %s, "reply": %s}\n' \
+			"$(jstr "$USSD_STATE")" "$(jstr "$USSD_REPLY")"
+	else
+		emit_error "$USSD_ERR"
+	fi
+}
+
+cmd_ussd_log() {
+	local limit="${1:-20}" tmp line objs="" first=1 obj
+	case "$limit" in ''|*[!0-9]*) limit=20 ;; esac
+	[ -f "$USSD_FILE" ] || { printf '{"ok": 1, "entries": []}\n'; return 0; }
+	work_init
+	tmp="$WORK_DIR/ussd"
+	tail -n "$limit" "$USSD_FILE" 2>/dev/null |
+		awk '{ a[NR] = $0 } END { for (i = NR; i >= 1; i--) print a[i] }' > "$tmp"
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		json_load "$line" 2>/dev/null || continue
+		u_ts=; u_code=; u_reply=; u_state=
+		json_get_var u_ts ts 2>/dev/null || :
+		json_get_var u_code code 2>/dev/null || :
+		json_get_var u_reply reply 2>/dev/null || :
+		json_get_var u_state state 2>/dev/null || :
+		obj=$(printf '{"ts": %s, "code": %s, "reply": %s, "state": %s}' \
+			"$(jstr "$u_ts")" "$(jstr "$u_code")" "$(jstr "$u_reply")" "$(jstr "$u_state")")
+		if [ "$first" = 1 ]; then objs="$obj"; first=0; else objs="$objs, $obj"; fi
+	done < "$tmp"
+	printf '{"ok": 1, "entries": [%s]}\n' "$objs"
+}
+
+cmd_ussd_scheduled() {
+	local enabled code interval last now
+	enabled=$(uci -q get sms.settings.ussd_schedule 2>/dev/null)
+	[ "$enabled" = "1" ] || return 0
+	code=$(uci -q get sms.settings.ussd_code 2>/dev/null)
+	[ -n "$code" ] || return 0
+	interval=$(uci -q get sms.settings.ussd_interval 2>/dev/null)
+	case "$interval" in ''|*[!0-9]*) interval=86400 ;; esac
+	[ "$interval" -ge 30 ] 2>/dev/null || interval=30
+
+	ensure_dirs
+	now=$(date +%s 2>/dev/null || echo 0)
+	last=0
+	[ -f "$USSD_LAST_FILE" ] && last=$(cat "$USSD_LAST_FILE" 2>/dev/null)
+	case "$last" in ''|*[!0-9]*) last=0 ;; esac
+	[ $((now - last)) -ge "$interval" ] || return 0
+
+	printf '%s' "$now" > "$USSD_LAST_FILE"
+	if ussd_run initiate "$code"; then
+		printf '%s' "$code" > "$USSD_CODE_FILE"
+		append_ussd_log "$code" "$USSD_REPLY" "$USSD_STATE"
+	fi
+	return 0
+}
+
+# --- SIM settings -----------------------------------------------------------
+
+cmd_sim_set() {
+	local iccid="${1:-}" label="${2:-}" number="${3:-}" apn="${4:-}"
+	[ -n "$iccid" ] || { emit_error "missing ICCID"; return 0; }
+	ensure_dirs
+	sim_meta_set "$iccid" "$label" "$number" "$apn" || { emit_error "cannot save SIM settings"; return 0; }
+
+	if [ -n "$apn" ] && modem_info && [ "$iccid" = "$SIM_ICCID" ]; then
+		uci -q set network.modem.apn="$apn" 2>/dev/null || true
+		uci -q commit network 2>/dev/null || true
+	fi
+	emit_ok
+}
+
+# --- event listener ---------------------------------------------------------
+
+cmd_listen() {
+	local self="$0"
+	"$self" sync >/dev/null 2>&1 || true
+	dbus-monitor --system "type='signal',interface='org.freedesktop.ModemManager1.Modem.Messaging',member='Added'" 2>/dev/null |
+		while IFS= read -r line; do
+			case "$line" in
+				*member=Added*) "$self" sync >/dev/null 2>&1 ;;
+			esac
+		done
+}
+
+# --- dispatch ---------------------------------------------------------------
+
+cmd="${1:-}"
+[ $# -gt 0 ] && shift
+
+case "$cmd" in
+	listen)
+		cmd_listen
+		;;
+	*)
+		acquire_lock
+		case "$cmd" in
+			counts)          cmd_counts ;;
+			mark-read)       cmd_mark_read "$@" ;;
+			status)          cmd_status ;;
+			sims)            cmd_sims ;;
+			contacts)        cmd_contacts ;;
+			archive)         cmd_archive "$@" ;;
+			threads)         cmd_threads ;;
+			thread)          cmd_thread "$@" ;;
+			archive-delete)  cmd_archive_delete "$@" ;;
+			export)          cmd_export ;;
+			send)            cmd_send "$@" ;;
+			draft)           cmd_draft "$@" ;;
+			queue-flush)     cmd_queue_flush ;;
+			sync)            cmd_sync ;;
+			forward-test)    cmd_forward_test ;;
+			ussd)            cmd_ussd "$@" ;;
+			ussd-respond)    cmd_ussd_respond "$@" ;;
+			ussd-cancel)     cmd_ussd_cancel ;;
+			ussd-log)        cmd_ussd_log "$@" ;;
+			ussd-scheduled)  cmd_ussd_scheduled ;;
+			sim-set)         cmd_sim_set "$@" ;;
+			*)
+				emit_error "unknown command: $cmd"
+				;;
+		esac
+		;;
+esac

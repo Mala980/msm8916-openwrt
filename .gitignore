@@ -1,5 +1,5 @@
 # Build output
-bin/
+/bin/
 
 # OpenWrt source tree
 openwrt/
